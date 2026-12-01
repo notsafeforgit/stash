@@ -170,7 +170,10 @@ it("starts at midnight when a day is picked before any time is set", async () =>
   await render(<DateInput isTime value="" onValueChange={onValueChange} />);
   await openTimeCalendar();
   await act(async () => calendarDay("5").click());
-  expect(onValueChange).toHaveBeenLastCalledWith("2026-11-05 00:00");
+  // An empty value opens the calendar on the current month.
+  const today = new Date();
+  const month = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  expect(onValueChange).toHaveBeenLastCalledWith(`${month}-05 00:00`);
 });
 
 it("does not pick a day its disabledDays rule rejects in date mode", async () => {

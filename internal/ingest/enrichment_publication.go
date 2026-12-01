@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/stashapp/stash/pkg/archive"
 	"github.com/stashapp/stash/pkg/models"
@@ -98,16 +99,12 @@ func (c *EnrichmentCoordinator) Publish(ctx context.Context, token string, lease
 					return err
 				}
 				if !matches {
-					if _, err := c.Service.Repo.EnrichmentJob.ResolveLookupIdentity(ctx, owned, expected, digest, record.Ordinal, c.Now()); err != nil {
-						return err
-					}
-					post, err = c.Service.Repo.SourceEvidence.FindPostByIdentifier(ctx, *reference)
+					legacy, err := c.legacyOnlyPost(ctx, work.PostUUID)
 					if err != nil {
 						return err
 					}
-					matches, err = c.enrichmentPostMatches(ctx, post, work.PostUUID)
-					if err != nil {
-						return err
+					if legacy {
+						return models.ErrEnrichmentIdentityReview
 					}
 				}
 				if !matches ||
@@ -170,6 +167,23 @@ func (c *EnrichmentCoordinator) Publish(ctx context.Context, token string, lease
 		return nil, err
 	}
 	return result, nil
+}
+
+// A legacy-only post has only its import-era key, so nothing proves that the
+// fetched post is the same one. The retired finder lookups once corroborated
+// it; the owner now reviews the fetched evidence instead.
+func (c *EnrichmentCoordinator) legacyOnlyPost(ctx context.Context, post string) (bool, error) {
+	const limit = 64
+	identifiers, err := c.Service.Repo.SourceEvidence.PostIdentifiers(ctx, post, nil, limit)
+	if err != nil || len(identifiers) == 0 || len(identifiers) == limit {
+		return false, err
+	}
+	for _, identifier := range identifiers {
+		if !strings.HasPrefix(identifier.Namespace, "legacy:catalog:") {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // Jobs and captures keep their original owner after consolidation. The current

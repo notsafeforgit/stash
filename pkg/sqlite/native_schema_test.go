@@ -143,8 +143,6 @@ func TestNativeLineageRejectsUnsafeInputsBeforeWriting(t *testing.T) {
 		{"missing source file location index", "DROP INDEX source_file_observation_location", "missing source_file_observation_location"},
 		{"missing post collections", "DROP TABLE source_collection_post_evidence", "missing source_collection_post_evidence"},
 		{"missing pending enrichment index", "DROP INDEX enrichment_targets_pending_scope", "missing enrichment_targets_pending_scope"},
-		{"missing identity resolutions", "DROP TABLE enrichment_identity_resolutions", "missing enrichment_identity_resolutions"},
-		{"missing identity lookup index", "DROP INDEX enrichment_identity_lookup_target", "missing enrichment_identity_lookup_target"},
 		{"missing post collection revision guard", "DROP TRIGGER source_collection_post_evidence_revision", "missing source_collection_post_evidence_revision"},
 		{"missing attachment capture scope", "DROP INDEX source_captures_scope", "missing source_captures_scope"},
 		{"missing attachment selection", "DROP TABLE post_attachment_selections", "missing post_attachment_selections"},

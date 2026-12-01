@@ -33,6 +33,24 @@ no longer deletes a funscript next to it. The history row records how many
 video files were flagged interactive and how many had a speed when the columns
 were dropped.
 
+## Identity lookup retirement (schema 1000147)
+
+Schema 1000147 drops `enrichment_identity_lookups` and
+`enrichment_identity_resolutions`, the last import-era input. Once no imported
+legacy-only target was pending, held or in review, nothing read them. The
+identifiers they proved stay on their posts with their evidence. The
+`GET /api/v3/archive/enrichment-jobs/{job}/identity-resolution` route and the
+job description's `identity_resolution` field are removed, as is the automatic
+merge of a corroborated duplicate.
+
+A post whose only identifiers are import-era `legacy:catalog:` keys has nothing
+to prove that a fetched post is the same one. If its enrichment fetches a post
+that does not match, publication returns HTTP 422
+`post_identity_requires_review`, and the job fails with `post_identity_conflict`
+while keeping its checkpoint for review. A mismatch on any other post is an
+ordinary conflict, as before. The history row records how many lookups and
+resolutions were dropped.
+
 ## Import evidence retirement (schema 1000144)
 
 Schema 1000144 drops what schema 1000142 kept frozen. Nothing had written these
@@ -56,9 +74,10 @@ The routes `/entities/<uuid>/file-edits`, `/metadata-file-edits/*`,
 `metadata` kind and its `review-metadata` page-info resource, and the historical
 choices on the scene/image **Metadata review** tab. That tab still shows the
 current field choices and provider history. Source file observations, matches
-and content claims stay. So do `enrichment_identity_lookups`, which pending
-enrichment of legacy-only posts still reads. The history row records each
-dropped table's row count.
+and content claims stay. So did `enrichment_identity_lookups`, which pending
+enrichment of legacy-only posts still read until
+[schema 1000147](#identity-lookup-retirement-schema-1000147). The history row
+records each dropped table's row count.
 
 ## Import history retirement (schema 1000142)
 
@@ -92,7 +111,9 @@ the identifiers and evidence they published remain. Enrichment still corroborate
 identifier through that lookup, under the `retained-discovery-identity-v1` policy
 and its basis rules (`scrape.MatchDiscoveryLookup`). The enrichment job
 description carries the result as `identity_resolution`, which
-`GET /api/v3/archive/enrichment-jobs/{job}/identity-resolution` reads.
+`GET /api/v3/archive/enrichment-jobs/{job}/identity-resolution` read.
+Schema 1000147 [retired](#identity-lookup-retirement-schema-1000147) the lookups,
+their resolutions, that route and the duplicate merge below.
 A corroborated identifier that already belongs to another post merges the
 duplicate into the first stored post, using the reviewed post merge inside the
 publication transaction. When that merge's own checks refuse it, for example

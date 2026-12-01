@@ -24,7 +24,7 @@ var retiredImportEvidence = []string{"source_enrichment_receipts", "source_file_
 // Schema 1000144 drops the frozen receipts and file history. A completion that
 // cited a receipt keeps the UUID its digest covers and still reads back.
 func TestImportEvidenceRetirementKeepsReceiptCompletionsAndDropsFileHistory(t *testing.T) {
-	f := newLookupExecutionFixture(t, nil)
+	f := newLegacyEnrichmentFixture(t)
 	other := sourceTestPost(t, f.repo, models.SourcePostIdentifier{Namespace: "legacy:catalog:" + lookupCatalog, Value: "legacy:post:receipt"}, "")
 	otherURL, err := observePostURL(f.repo, models.SourcePostURLInput{SourcePostEvidence: postLinkEvidence(other.UUID), URL: "https://www.reddit.com/comments/receipt"})
 	require.NoError(t, err)

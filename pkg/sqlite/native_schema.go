@@ -859,11 +859,6 @@ AND EXISTS(SELECT 1 FROM pragma_index_info('shares_token_hash') WHERE name='toke
 		if err := validateRetainedImportSchema(conn, version, auditData); err != nil {
 			return err
 		}
-		if version >= importRetirementVersion {
-			if err := validateEnrichmentIdentitySchema(conn, auditData); err != nil {
-				return err
-			}
-		}
 		return nil
 	}
 	if version >= NativeSchemaBaseline {

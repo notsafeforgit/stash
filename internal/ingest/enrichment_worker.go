@@ -9,9 +9,8 @@ import (
 )
 
 type EnrichmentExecution struct {
-	Job                *models.ArchiveJob                   `json:"job"`
-	Target             *models.EnrichmentTarget             `json:"target"`
-	IdentityResolution *models.EnrichmentIdentityResolution `json:"identity_resolution,omitempty"`
+	Job    *models.ArchiveJob       `json:"job"`
+	Target *models.EnrichmentTarget `json:"target"`
 }
 
 // Describe uses the job's historical scope. Its target URL/input is immutable;
@@ -31,10 +30,6 @@ func (c *EnrichmentCoordinator) Describe(ctx context.Context, token, id string) 
 			return models.ErrEnrichmentConflict
 		}
 		ret = &EnrichmentExecution{Job: job, Target: target}
-		ret.IdentityResolution, err = c.Service.Repo.EnrichmentJob.IdentityResolution(ctx, id)
-		if err != nil {
-			return err
-		}
 		return nil
 	})
 	return ret, err

@@ -338,7 +338,7 @@ type schemaTemplate struct {
 	err     error
 }
 
-var importRetirementTemplate, importEvidenceTemplate, interactiveFieldsTemplate schemaTemplate
+var importRetirementTemplate, importEvidenceTemplate, interactiveFieldsTemplate, identityLookupTemplate schemaTemplate
 
 func schemaObjects(raw *sql.DB) ([]schemaObject, error) {
 	rows, err := raw.Query("SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid")
@@ -527,6 +527,7 @@ func removeImportEvidenceSchema(t *testing.T, raw *sql.DB) {
 // values and takes the columns' defaults.
 func removeDeletedMediaFieldsSchema(t *testing.T, raw *sql.DB) {
 	t.Helper()
+	removeIdentityLookupRetirementSchema(t, raw)
 	_, err := raw.Exec("DROP TRIGGER IF EXISTS metadata_media_retired; DELETE FROM native_migration_history WHERE version=1000146")
 	require.NoError(t, err)
 }
@@ -565,4 +566,29 @@ func removeInteractiveFieldsSchema(t *testing.T, raw *sql.DB) {
  SELECT original_rowid,file_id,duration,video_codec,format,audio_codec,width,height,frame_rate,bit_rate FROM prior_video_files;
  DROP TABLE prior_video_files`)
 	exec("DELETE FROM native_migration_history WHERE version=1000145")
+}
+
+// Schema 1000147 drops the retained identity lookups and their resolutions.
+// Rewind it by recreating them empty from a pristine 1000146 schema.
+func removeIdentityLookupRetirementSchema(t *testing.T, raw *sql.DB) {
+	t.Helper()
+	var present bool
+	require.NoError(t, raw.QueryRow("SELECT EXISTS(SELECT 1 FROM native_migration_history WHERE version=1000147)").Scan(&present))
+	if !present {
+		return
+	}
+	identityLookupTemplate.Do(func() {
+		identityLookupTemplate.objects, identityLookupTemplate.err = buildSchemaTemplate(1000146)
+	})
+	require.NoError(t, identityLookupTemplate.err)
+	for _, kind := range []string{"table", "index", "trigger"} {
+		for _, o := range identityLookupTemplate.objects {
+			if o.Type == kind && strings.HasPrefix(o.Name, "enrichment_identity_") {
+				_, err := raw.Exec(o.SQL)
+				require.NoError(t, err, o.Name)
+			}
+		}
+	}
+	_, err := raw.Exec("DELETE FROM native_migration_history WHERE version=1000147")
+	require.NoError(t, err)
 }

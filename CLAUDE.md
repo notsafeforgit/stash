@@ -344,15 +344,15 @@ boundary; see [policy migration](docs/native-metadata-policy-migration.md).
 Schema 1000142 retired the frozen catalog/automation import history. The
 staging, import, activation, handoff and discovery services, their routes and the
 Import history page are removed; the native facts they produced remain ordinary
-data. Pending enrichment of a legacy-only post still corroborates its identifier
-through the retained `enrichment_identity_lookups` finder values
-(`ResolveLookupIdentity`, policy `retained-discovery-identity-v1`).
-Unreleased imported enrichment targets were excluded with reason
+data. Unreleased imported enrichment targets were excluded with reason
 `import_retired`. Schema 1000144 then dropped the frozen enrichment receipts,
 catalog file history and the file-edit review built on it; completions keep their
-receipt UUIDs as plain values. See
-[import history retirement](docs/native-schema.md#import-history-retirement-schema-1000142)
-and [import evidence retirement](docs/native-schema.md#import-evidence-retirement-schema-1000144).
+receipt UUIDs as plain values. Schema 1000147 dropped the retained identity
+lookups; a legacy-only post whose fetched post does not match now goes to owner
+review (`post_identity_conflict`). See
+[import history retirement](docs/native-schema.md#import-history-retirement-schema-1000142),
+[import evidence retirement](docs/native-schema.md#import-evidence-retirement-schema-1000144)
+and [identity lookup retirement](docs/native-schema.md#identity-lookup-retirement-schema-1000147).
 
 `stash_ingest.metadata_fetch` is the isolated metadata-only extractor for native
 enrichment. It shares retained post fields in bounded resumable transcripts,

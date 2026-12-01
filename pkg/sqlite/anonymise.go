@@ -1114,7 +1114,6 @@ func (db *Anonymiser) deleteSourceAccountEvidence(ctx context.Context) error {
 			"post_consolidation_review_media", "post_consolidation_review_attachments", "post_consolidation_review_members", "post_consolidation_reviews",
 			"gallery_association_reviews", "attachment_media_reviews",
 			"attachment_selection_reviews",
-			"enrichment_identity_resolutions", "enrichment_identity_lookups",
 			"source_capture_contexts",
 			"file_path_fences",
 			"source_attachment_downloads",

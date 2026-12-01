@@ -239,7 +239,6 @@ func (rs *nativeArchiveRoutes) routerWithSourceTracking(enabled bool) http.Handl
 	r.Post("/enrichment-targets/{target}/retry", rs.retryEnrichmentTarget)
 	r.Post("/enrichment-targets/{target}/accept-saved", rs.acceptSavedEnrichment)
 	r.Get("/enrichment-completions/{completion}", rs.enrichmentCompletion)
-	r.Get("/enrichment-jobs/{job}/identity-resolution", rs.enrichmentIdentityResolution)
 	r.Get("/translation-requests/{request}", rs.translationRequest)
 	r.Get("/translation-requests/{request}/cache", rs.translationRequestCache)
 	r.Get("/translation-requests/{request}/targets", rs.translationTargets)

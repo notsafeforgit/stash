@@ -112,6 +112,9 @@ jobs:
       packages: write
     env:
       RETENTION_DAYS: 14
+      # Pinned consumers (the stash-ops runtime base) and rollback images name a
+      # recent build by digest, so the newest builds stay whatever their age.
+      KEEP_NEWEST: 10
 
     steps:
     - name: Delete expired branch build tags
@@ -122,6 +125,7 @@ jobs:
           const packageName = "stash";
           const ownerType = context.payload.repository.owner.type;
           const retentionDays = Number(process.env.RETENTION_DAYS ?? "14");
+          const keepNewest = Number(process.env.KEEP_NEWEST ?? "10");
           const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
           const branchBuildTagPattern = /^(develop|v3-rewrite|native-preview)-[0-9a-f]{7,}$/i;
 
@@ -167,9 +171,17 @@ jobs:
             listPackageVersionParams
           );
 
+          const branchBuilds = versions
+            .filter((version) => {
+              const tags = version.metadata?.container?.tags ?? [];
+              return tags.length > 0 && tags.every((tag) => branchBuildTagPattern.test(tag));
+            })
+            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+          const kept = new Set(branchBuilds.slice(0, keepNewest).map((version) => version.id));
+
           const versionsToDelete = versions.filter((version) => {
             const tags = version.metadata?.container?.tags ?? [];
-            if (tags.length === 0) {
+            if (tags.length === 0 || kept.has(version.id)) {
               return false;
             }
 

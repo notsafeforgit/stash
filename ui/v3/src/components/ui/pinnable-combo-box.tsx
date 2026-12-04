@@ -13,6 +13,16 @@ import {
   ComboboxList,
   ComboboxSeparator,
 } from "@/components/ui/combobox";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 // ── Pin button ────────────────────────────────────────────────────────────────
 
@@ -82,6 +92,8 @@ export interface PinnableComboBoxProps {
   contentClassName?: string;
   /** Number of items visible before the list scrolls. Default: 8. */
   visibleItems?: number;
+  /** When false, renders a button-triggered Select so touch devices don't open the keyboard. */
+  searchable?: boolean;
   renderItemAddon?: (value: string, isPinned: boolean) => React.ReactNode;
   onSelect: (value: string) => void;
 }
@@ -103,6 +115,7 @@ export function PinnableComboBox({
   triggerClassName,
   contentClassName,
   visibleItems: _visibleItems,
+  searchable = true,
   renderItemAddon,
   onSelect,
 }: PinnableComboBoxProps) {
@@ -124,6 +137,58 @@ export function PinnableComboBox({
   const unpinned = pinnedValues?.length
     ? filtered.filter((o) => !pinnedValues.includes(o.value))
     : filtered;
+
+  if (!searchable) {
+    const selectedLabel =
+      options.find((o) => o.value === selectedValue)?.label ?? currentLabel;
+    return (
+      <Select
+        value={selectedValue}
+        disabled={disabled}
+        onValueChange={(v) => {
+          if (typeof v === "string") onSelect(v);
+        }}
+      >
+        <SelectTrigger
+          id={id}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          className={cn("min-h-11 w-full", triggerClassName)}
+        >
+          <SelectValue>{selectedLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectContent
+          side={side}
+          align={align}
+          alignItemWithTrigger={false}
+          className={cn(
+            "no-scrollbar max-h-[min(18rem,calc(var(--available-height)-1rem))] overflow-y-auto overscroll-contain touch-pan-y",
+            contentClassName,
+          )}
+        >
+          {pinned.length > 0 && (
+            <>
+              <SelectGroup>
+                <SelectGroupLabel>{pinnedSectionLabel}</SelectGroupLabel>
+                {pinned.map((option) =>
+                  renderSelectItem(option, pinnedValues, renderItemAddon),
+                )}
+              </SelectGroup>
+              <SelectSeparator />
+            </>
+          )}
+          <SelectGroup>
+            {allSectionLabel && (
+              <SelectGroupLabel>{allSectionLabel}</SelectGroupLabel>
+            )}
+            {unpinned.map((option) =>
+              renderSelectItem(option, pinnedValues, renderItemAddon),
+            )}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    );
+  }
 
   return (
     <Combobox
@@ -193,5 +258,19 @@ function renderItem(
       <span className="min-w-0 truncate">{option.label}</span>
       {renderItemAddon?.(option.value, isPinned)}
     </ComboboxItem>
+  );
+}
+
+function renderSelectItem(
+  option: PinnableComboBoxOption,
+  pinnedValues: string[] | undefined,
+  renderItemAddon: PinnableComboBoxProps["renderItemAddon"],
+) {
+  const isPinned = pinnedValues?.includes(option.value) ?? false;
+  return (
+    <SelectItem key={option.value} value={option.value} label={option.label}>
+      <span className="min-w-0 truncate">{option.label}</span>
+      {renderItemAddon?.(option.value, isPinned)}
+    </SelectItem>
   );
 }

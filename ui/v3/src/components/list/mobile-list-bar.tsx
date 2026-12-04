@@ -225,6 +225,11 @@ export const MobileListBar: React.FC<MobileListBarProps> = ({
                   })}
                 </span>
                 <PinnableComboBox
+                  aria-label={intl.formatMessage({
+                    id: "search_filter.sort_by",
+                    defaultMessage: "Sort by",
+                  })}
+                  searchable={false}
                   triggerClassName="flex-1"
                   side="top"
                   currentLabel={currentSortLabel || "…"}

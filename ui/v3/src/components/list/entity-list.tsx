@@ -295,7 +295,7 @@ export const EntityList: React.FC<EntityListProps> = ({
                 container, but `sticky top-0` is defensive in case any parent
                 ever scrolls instead of the inner area. */}
               {!isMobileSidebar && (
-                <div className="sticky top-0 z-10 border-b border-border bg-background px-3 py-1.5 shrink-0">
+                <div className="sticky top-0 z-10 border-b border-border bg-background/90 backdrop-blur px-3 py-1.5 shrink-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {/* Filter toggle button */}
                     <Button

@@ -421,10 +421,11 @@ function resolutionLabel(width: number, height: number): string {
 }
 
 // Small translucent pill badge used for resolution/duration overlays.
-// Uses a solid translucent scrim instead of backdrop-blur to avoid repeated
-// GPU backdrop readbacks over autoplaying card preview videos.
+// Keep backdrop-blur-[2px]: on iOS Safari WebKit, removing backdrop-filter over
+// card previews lets the compositor flatten HDR AVIF thumbnails into the
+// virtualized row's SDR backing store.
 const badgeCls =
-  "rounded bg-black/80 px-1.5 py-0.5 text-[0.65rem] font-semibold leading-none text-white shadow-sm";
+  "rounded bg-black/70 px-1.5 py-0.5 text-[0.65rem] font-semibold leading-none text-white shadow-sm backdrop-blur-[2px]";
 
 // ── FadeInImage ───────────────────────────────────────────────────────────────
 // Card preview thumbnails fade from opacity-0 to opacity-100 once the image
@@ -898,7 +899,6 @@ function EntityCardPreview({
             <img
               draggable={false}
               loading="lazy"
-              decoding="async"
               className="max-w-[2.5rem] rounded bg-black/60 object-contain px-0.5 py-0.5"
               style={{ height: "1.1rem" }}
               src={studioImagePath}

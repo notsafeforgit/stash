@@ -317,7 +317,7 @@ it("requests only whole-file batches with a slot inside a marker range", async (
   expect(batchFetches()).toHaveLength(expected.length);
 });
 
-it("honours data saving, pauses during any drag and releases stills when hidden", async () => {
+it("honours data saving, pauses during any drag and suspends fetches while retaining cached stills when hidden", async () => {
   Object.defineProperty(navigator, "connection", {
     configurable: true,
     value: { saveData: true },
@@ -346,8 +346,10 @@ it("honours data saving, pauses during any drag and releases stills when hidden"
   vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   document.dispatchEvent(new Event("visibilitychange"));
   expect(openBatches()).toHaveLength(0);
-  expect(f.surface.dataset.previewFrames).toBe("0");
-  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(16);
+  // Cached still blobs stay warm across brief tab/app switches (e.g. iOS
+  // Notification Center) until inactivity expiry or disposal.
+  expect(f.surface.dataset.previewFrames).toBe("16");
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   const afterHidden = batchFetches().length;
   vi.advanceTimersByTime(3000);
   expect(batchFetches()).toHaveLength(afterHidden);
@@ -638,4 +640,35 @@ it("does not retain a late still after the player is disposed", async () => {
   expect(indexFetches()[0]!.signal.aborted).toBe(true);
   await pending.respond(still(10));
   expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+it("defers Tier 2 HLS preview during fast sweeps and activates it on dwell or slow movement", async () => {
+  const f = fixture();
+  await f.prepare();
+  await respond(batchFetches()[0]!, batch(batchFetches()[0]!));
+
+  // Initial press starts on keyframe 0.
+  f.preview(1);
+  const stream = streams[0]!;
+  expect(stream.preview).toHaveBeenLastCalledWith(1);
+
+  // Fast sweep across the timeline pauses Tier 2 instead of requesting segments.
+  vi.advanceTimersByTime(30);
+  f.preview(30.5);
+  expect(stream.preview).toHaveBeenLastCalledWith(null);
+  vi.advanceTimersByTime(30);
+  f.preview(60.5);
+  expect(stream.preview).toHaveBeenLastCalledWith(null);
+  vi.advanceTimersByTime(30);
+  f.preview(90.5);
+  expect(stream.preview).toHaveBeenLastCalledWith(null);
+
+  // Dwelling activates Tier 2 at the settled position.
+  vi.advanceTimersByTime(160);
+  expect(stream.preview).toHaveBeenLastCalledWith(90.5);
+
+  // Slow movement activates Tier 2 immediately without waiting for dwell.
+  vi.advanceTimersByTime(200);
+  f.preview(92.5);
+  expect(stream.preview).toHaveBeenLastCalledWith(92.5);
 });

@@ -190,6 +190,7 @@ export function createScrubStream(
         engine = new Hls({
           autoStartLoad: false,
           lowLatencyMode: false,
+          preferManagedMediaSource: true,
           startFragPrefetch: true,
           startPosition: target,
           backBufferLength: 15,
@@ -247,9 +248,11 @@ export function createScrubStream(
       clearTimeout(seekTimer);
       seekTimer = undefined;
       onFrame(false);
+      video.pause();
       engine?.stopLoad();
-      if (native) release();
-      else idleTimer = setTimeout(release, 30_000);
+      // Keep the session warm between consecutive drags; native HLS cannot
+      // call stopLoad(), so use a shorter idle window before releasing it.
+      idleTimer = setTimeout(release, native ? 15_000 : 30_000);
     } else if (ready && isTimeBuffered(time, readTimeRanges(video.buffered))) {
       clearTimeout(seekTimer);
       seekTimer = undefined;

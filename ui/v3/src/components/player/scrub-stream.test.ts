@@ -8,6 +8,7 @@ import {
 
 const { instances } = vi.hoisted(() => ({
   instances: [] as {
+    config: Record<string, unknown>;
     hasEnoughToStart: boolean;
     source: string;
     startLoad: ReturnType<typeof vi.fn>;
@@ -26,6 +27,7 @@ vi.mock("@videojs/hlsjs-video", () => ({
       ERROR: "error",
     };
     static ErrorTypes = { MEDIA_ERROR: "mediaError" };
+    config: Record<string, unknown>;
     hasEnoughToStart = true;
     source = "";
     events = new Map<string, (...args: unknown[]) => void>();
@@ -33,7 +35,8 @@ vi.mock("@videojs/hlsjs-video", () => ({
     stopLoad = vi.fn();
     recoverMediaError = vi.fn();
     destroy = vi.fn();
-    constructor() {
+    constructor(config: Record<string, unknown> = {}) {
+      this.config = config;
       instances.push(this);
     }
     on(event: string, callback: (...args: unknown[]) => void) {
@@ -288,4 +291,27 @@ it("disposes failed downloads instead of looping requests, and cancels pending w
   document.dispatchEvent(new Event("visibilitychange"));
   vi.advanceTimersByTime(500);
   expect(instances).toHaveLength(1);
+});
+
+it("prefers ManagedMediaSource for hls.js and keeps native HLS fallback warm briefly between drags", async () => {
+  const f = fixture();
+  f.preview(20);
+  vi.advanceTimersByTime(120);
+  expect(instances[0]!.config.preferManagedMediaSource).toBe(true);
+  f.dispose();
+
+  const { Hls } = await import("@videojs/hlsjs-video");
+  vi.spyOn(Hls, "isSupported").mockReturnValue(false);
+  const native = fixture();
+  vi.spyOn(native.video, "canPlayType").mockReturnValue("maybe");
+  native.preview(30);
+  vi.advanceTimersByTime(120);
+  expect(native.video.getAttribute("src")).toContain("start=30");
+  // Releasing the finger keeps the native stream warm for quick follow-up drags.
+  native.preview(null);
+  vi.advanceTimersByTime(10_000);
+  expect(native.video.hasAttribute("src")).toBe(true);
+  // After the idle window expires, the native session is released.
+  vi.advanceTimersByTime(5000);
+  expect(native.video.hasAttribute("src")).toBe(false);
 });

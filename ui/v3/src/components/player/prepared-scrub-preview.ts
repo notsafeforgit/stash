@@ -39,8 +39,12 @@ const INACTIVITY_MS = 5 * 60_000;
 const STILL_FAILURE_LIMIT = 3;
 /** A finger crossing at most this many keyframes per second is slowing. */
 const SLOW_KEYFRAMES_PER_SECOND = 8;
+/** Fallback velocity threshold (scene seconds/sec) before the index arrives. */
+const SLOW_SECONDS_PER_SECOND = 16;
 /** A stationary finger prefetches its dense neighbourhood after this. */
 const DWELL_MS = 250;
+/** Delay before activating Tier 2 exact-frame HLS after a fast sweep settles. */
+const EXACT_DWELL_MS = 160;
 
 interface StillRequest {
   key: string;
@@ -134,7 +138,8 @@ export function createPreparedScrubPreview({
   /** Dense batches wanted near the finger, most important first. */
   let denseWanted: number[] = [];
   let dwellTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastMove: { position: number; at: number } | null = null;
+  let exactDwellTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastMove: { position: number; time: number; at: number } | null = null;
   let direction = 0;
   const requests = new Map<
     string,
@@ -233,15 +238,26 @@ export function createPreparedScrubPreview({
     surface.style.opacity = "0";
     surface.dataset.previewReady = "false";
   };
-  const clear = () => {
+  /** Stop active network fetches and release the video decoder while keeping
+   * cached keyframe stills warm across brief tab/app switches. */
+  const suspend = () => {
     generation++;
     abortRequests();
     abortBatches();
     foregroundWaiting = false;
     denseWanted = [];
+    lastMove = null;
+    direction = 0;
     clearTimeout(dwellTimer);
+    clearTimeout(exactDwellTimer);
+    clearTimeout(backoffTimer);
+    clearTimeout(next);
     controller?.release();
     hide();
+    eligibleSince = 0;
+  };
+  const clear = () => {
+    suspend();
     cache.clear();
     image.removeAttribute("src");
     delete image.dataset.scrubTime;
@@ -249,7 +265,6 @@ export function createPreparedScrubPreview({
     samples = null;
     sampleIndex = 0;
     planIndex = 0;
-    eligibleSince = 0;
   };
   const showStill = (frame: ScrubStill, exact: boolean) => {
     if (target === null) return;
@@ -496,21 +511,38 @@ export function createPreparedScrubPreview({
     denseWanted = neighbour && direction ? [batch, batch + direction] : [batch];
     pumpDense();
   };
-  /** Dense batches follow a foreground miss, a slowing drag or a dwell. */
-  const followFinger = (time: number, miss: boolean) => {
-    if (!index || !batchesAvailable) return;
-    const position = keyframePosition(index.times, time);
+  /** Tracks scrub speed/direction and triggers dense still batches on a miss,
+   * slow drag, or dwell. Returns true when movement is a fast sweep across
+   * keyframes/seconds where Tier 2 exact-frame HLS should wait for a slow drag
+   * or dwell instead of spawning throwaway transcodes. */
+  const followFinger = (time: number, miss: boolean): boolean => {
     const now = performance.now();
+    const position = index ? keyframePosition(index.times, time) : -1;
     let slow = false;
-    if (lastMove && position !== lastMove.position) {
+    let fastSweep = false;
+    if (lastMove) {
       const seconds = Math.max(0.001, (now - lastMove.at) / 1000);
-      slow =
-        Math.abs(position - lastMove.position) / seconds <=
-        SLOW_KEYFRAMES_PER_SECOND;
-      direction = Math.sign(position - lastMove.position);
+      if (index && lastMove.position >= 0) {
+        if (position !== lastMove.position) {
+          slow =
+            Math.abs(position - lastMove.position) / seconds <=
+            SLOW_KEYFRAMES_PER_SECOND;
+          fastSweep = !slow;
+          direction = Math.sign(position - lastMove.position);
+        }
+      } else if (time !== lastMove.time) {
+        const slowUnindexed =
+          Math.abs(time - lastMove.time) / seconds <= SLOW_SECONDS_PER_SECOND;
+        fastSweep = !slowUnindexed;
+      }
     }
-    if (!lastMove || position !== lastMove.position)
-      lastMove = { position, at: now };
+    if (
+      !lastMove ||
+      (index ? position !== lastMove.position : time !== lastMove.time)
+    ) {
+      lastMove = { position, time, at: now };
+    }
+    if (!index || !batchesAvailable) return fastSweep;
     if (miss || slow) wantDense(position, slow);
     // A fast pass over cached stills supersedes any earlier neighbourhood.
     else denseWanted = [];
@@ -518,6 +550,7 @@ export function createPreparedScrubPreview({
     dwellTimer = setTimeout(() => {
       if (target === time) wantDense(position, true);
     }, DWELL_MS);
+    return fastSweep;
   };
   const loadIndex = () => {
     if (!keyframes || disposed) return;
@@ -700,7 +733,7 @@ export function createPreparedScrubPreview({
     else prepareStills(position);
   }
   const hidden = () => {
-    if (document.hidden) clear();
+    if (document.hidden) suspend();
   };
   document.addEventListener("visibilitychange", hidden);
   let interval: ReturnType<typeof setInterval> | undefined = backgroundPrepare
@@ -735,6 +768,7 @@ export function createPreparedScrubPreview({
         lastMove = null;
         direction = 0;
         clearTimeout(dwellTimer);
+        clearTimeout(exactDwellTimer);
         abortRequests((_key, background) => !background);
         abortBatches((request) => !request.background);
         hide();
@@ -755,9 +789,28 @@ export function createPreparedScrubPreview({
       present(time);
       foregroundWaiting = true;
       pumpForeground();
-      if (time !== previous)
-        followFinger(time, !targetCached && !videoBuffered(time));
-      ensureController().preview(time);
+      const fastSweep =
+        time !== previous
+          ? followFinger(time, !targetCached && !videoBuffered(time))
+          : false;
+      clearTimeout(exactDwellTimer);
+      // During fast timeline sweeps when stills are available, defer spawning
+      // or restarting Tier 2 HLS transcodes until movement slows or settles.
+      if (
+        previous === null ||
+        !stillsAvailable ||
+        videoBuffered(time) ||
+        !fastSweep
+      ) {
+        ensureController().preview(time);
+      } else {
+        controller?.preview(null);
+        exactDwellTimer = setTimeout(() => {
+          if (target === time && !disposed && !failed && !document.hidden) {
+            ensureController().preview(time);
+          }
+        }, EXACT_DWELL_MS);
+      }
     },
     dispose() {
       disposed = true;
@@ -765,6 +818,7 @@ export function createPreparedScrubPreview({
       clearTimeout(next);
       clearTimeout(backoffTimer);
       clearTimeout(dwellTimer);
+      clearTimeout(exactDwellTimer);
       indexRequest?.abort();
       indexRequest = null;
       document.removeEventListener("visibilitychange", hidden);

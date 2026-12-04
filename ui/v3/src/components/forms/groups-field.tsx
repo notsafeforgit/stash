@@ -28,7 +28,7 @@ export function GroupsField({
 }: GroupsFieldProps) {
   const [groupOptions, setGroupOptions] = useState<EntityOption[]>([]);
   const [searchGroups, { data: groupData, loading: groupLoading }] =
-    useLazyQuery(GQL.FindGroupsDocument);
+    useLazyQuery(GQL.FindGroupsForSelectDocument);
 
   useEffect(() => {
     if (groupData) {

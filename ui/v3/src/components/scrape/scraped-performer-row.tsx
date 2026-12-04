@@ -26,7 +26,9 @@ export function ScrapedPerformerRow({
 }: ScrapedPerformerRowProps) {
   const intl = useIntl();
   const [options, setOptions] = useState<EntityOption[]>([]);
-  const [search, { data, loading }] = useLazyQuery(GQL.FindPerformersDocument);
+  const [search, { data, loading }] = useLazyQuery(
+    GQL.FindPerformersForSelectDocument,
+  );
   const selectedId = value.kind === "existing" ? value.option.id : "";
   const { data: selectedData } = useQuery(GQL.FindPerformerDocument, {
     variables: { id: selectedId },

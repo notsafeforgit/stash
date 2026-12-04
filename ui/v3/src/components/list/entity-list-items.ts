@@ -20,4 +20,6 @@ export const StudioListItems =
     GQL.FindStudioListQuery["findStudios"]["studios"][number]
   >();
 export const TagListItems =
-  createListItemsContext<GQL.FindTagsQuery["findTags"]["tags"][number]>();
+  createListItemsContext<
+    GQL.FindTagsForListQuery["findTags"]["tags"][number]
+  >();

@@ -165,24 +165,24 @@ export function SceneBulkEditSheet({
 
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
 
   const [performerOptions, setPerformerOptions] = useState<EntityOption[]>([]);
   const [searchPerformers, { data: performerData, loading: performerLoading }] =
-    useLazyQuery(GQL.FindPerformersDocument);
+    useLazyQuery(GQL.FindPerformersForSelectDocument);
 
   const [studioOptions, setStudioOptions] = useState<EntityOption[]>([]);
   const [searchStudios, { data: studioData, loading: studioLoading }] =
-    useLazyQuery(GQL.FindStudiosDocument);
+    useLazyQuery(GQL.FindStudiosForSelectDocument);
 
   const [galleryOptions, setGalleryOptions] = useState<EntityOption[]>([]);
   const [searchGalleries, { data: galleryData, loading: galleryLoading }] =
-    useLazyQuery(GQL.FindGalleriesDocument);
+    useLazyQuery(GQL.FindGalleriesForSelectDocument);
 
   const [groupOptions, setGroupOptions] = useState<EntityOption[]>([]);
   const [searchGroups, { data: groupData, loading: groupLoading }] =
-    useLazyQuery(GQL.FindGroupsDocument);
+    useLazyQuery(GQL.FindGroupsForSelectDocument);
 
   useEffect(() => {
     if (tagData)

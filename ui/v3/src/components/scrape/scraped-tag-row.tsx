@@ -27,7 +27,9 @@ export function ScrapedTagRow({
 }: ScrapedTagRowProps) {
   const intl = useIntl();
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
-  const [searchTags, { data, loading }] = useLazyQuery(GQL.FindTagsDocument);
+  const [searchTags, { data, loading }] = useLazyQuery(
+    GQL.FindTagsForSelectDocument,
+  );
 
   useEffect(() => {
     if (data) {

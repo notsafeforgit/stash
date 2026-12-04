@@ -18,7 +18,9 @@ export function ScrapedGroupRow({
 }: ScrapedGroupRowProps) {
   const intl = useIntl();
   const [options, setOptions] = useState<EntityOption[]>([]);
-  const [search, { data, loading }] = useLazyQuery(GQL.FindGroupsDocument);
+  const [search, { data, loading }] = useLazyQuery(
+    GQL.FindGroupsForSelectDocument,
+  );
 
   useEffect(() => {
     if (data) {

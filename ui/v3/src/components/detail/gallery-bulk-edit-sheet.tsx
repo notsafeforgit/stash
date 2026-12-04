@@ -145,16 +145,16 @@ export function GalleryBulkEditSheet({
 
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
 
   const [performerOptions, setPerformerOptions] = useState<EntityOption[]>([]);
   const [searchPerformers, { data: performerData, loading: performerLoading }] =
-    useLazyQuery(GQL.FindPerformersDocument);
+    useLazyQuery(GQL.FindPerformersForSelectDocument);
 
   const [studioOptions, setStudioOptions] = useState<EntityOption[]>([]);
   const [searchStudios, { data: studioData, loading: studioLoading }] =
-    useLazyQuery(GQL.FindStudiosDocument);
+    useLazyQuery(GQL.FindStudiosForSelectDocument);
 
   const [sceneOptions, setSceneOptions] = useState<EntityOption[]>([]);
   const [searchScenes, { data: sceneData, loading: sceneLoading }] =

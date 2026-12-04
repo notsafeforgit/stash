@@ -181,12 +181,20 @@ export function observeJobQueue(
     }, 100);
   }
 
+  let hiddenAt: number | null = null;
   function visibilityChanged() {
     if (document.hidden) {
+      hiddenAt = Date.now();
       cancelRequest();
       clearTimeout(refreshTimer);
       refreshTimer = undefined;
-    } else scheduleRefresh(true);
+    } else {
+      // Only tear down the shared WebSocket after an extended background hide
+      // (e.g. mobile Safari suspension), not brief tab switches.
+      const hiddenMs = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      scheduleRefresh(hiddenMs >= 30_000);
+    }
   }
   const focused = () => scheduleRefresh();
   const online = () => scheduleRefresh(true);

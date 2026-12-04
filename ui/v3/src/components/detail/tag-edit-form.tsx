@@ -245,7 +245,7 @@ export function TagEditForm(props: TagEditFormProps) {
   // Tag search (for parents / children)
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
 
   useEffect(() => {

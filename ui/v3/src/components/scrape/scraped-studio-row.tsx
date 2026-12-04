@@ -18,7 +18,9 @@ export function ScrapedStudioRow({
 }: ScrapedStudioRowProps) {
   const intl = useIntl();
   const [options, setOptions] = useState<EntityOption[]>([]);
-  const [search, { data, loading }] = useLazyQuery(GQL.FindStudiosDocument);
+  const [search, { data, loading }] = useLazyQuery(
+    GQL.FindStudiosForSelectDocument,
+  );
 
   useEffect(() => {
     if (data) {

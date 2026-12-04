@@ -14,7 +14,7 @@ import {
 import { TagTagger } from "src/components/tagger/tag-tagger";
 import type * as GQL from "src/core/generated-graphql";
 
-type TagItem = GQL.FindTagsQuery["findTags"]["tags"][number];
+type TagItem = GQL.FindTagsForListQuery["findTags"]["tags"][number];
 
 function TagsPage() {
   const intl = useIntl();

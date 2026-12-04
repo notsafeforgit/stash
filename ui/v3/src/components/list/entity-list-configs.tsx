@@ -84,23 +84,11 @@ type GalleryItem = GQL.FindGalleriesQuery["findGalleries"]["galleries"][number];
 type PerformerItem =
   GQL.FindPerformerListQuery["findPerformers"]["performers"][number];
 type GroupItem = GQL.FindGroupsQuery["findGroups"]["groups"][number];
-type TagItem = GQL.FindTagsQuery["findTags"]["tags"][number];
+type TagItem = GQL.FindTagsForListQuery["findTags"]["tags"][number];
 
-// ── imageToSlide ───────────────────────────────────────────────────────────────
+import { imageToSlide } from "./image-to-slide";
 
-export function imageToSlide(image: ImageItem): LightboxSlide {
-  const src =
-    image.paths.image ?? image.paths.preview ?? image.paths.thumbnail ?? "";
-  const title = imageTitle(image);
-  return {
-    src,
-    thumbnail: image.paths.thumbnail || image.paths.preview || src,
-    alt: title,
-    imageId: image.id,
-    imageTitle: title,
-    filePaths: image.visual_files.map((f) => f.path),
-  };
-}
+export { imageToSlide };
 
 // ── useImageLightbox ───────────────────────────────────────────────────────────
 
@@ -1165,9 +1153,9 @@ export function useGroupListConfig(
 export function useTagListConfig(
   onEdit: (id: string) => void,
 ): EntityListPageConfig<
-  GQL.FindTagsQuery,
+  GQL.FindTagsForListQuery,
   TagItem,
-  GQL.FindTagsQueryVariables
+  GQL.FindTagsForListQueryVariables
 > {
   const renderCard = useCallback(
     (
@@ -1212,7 +1200,7 @@ export function useTagListConfig(
       SelectionActions: TagSelectionActions,
       source: {
         kind: "graphql",
-        query: GQL.FindTagsDocument,
+        query: GQL.FindTagsForListDocument,
         makeVariables: (filter) => ({
           filter: filter.makeFindFilter(),
           tag_filter_ast: filter.makeFilterAST(),

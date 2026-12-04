@@ -111,7 +111,7 @@ export function ImageEditForm({ image, onSaved }: ImageEditFormProps) {
   // Studio search
   const [studioOptions, setStudioOptions] = useState<EntityOption[]>([]);
   const [searchStudios, { data: studioData, loading: studioLoading }] =
-    useLazyQuery(GQL.FindStudiosDocument);
+    useLazyQuery(GQL.FindStudiosForSelectDocument);
 
   useEffect(() => {
     if (studioData) {
@@ -124,7 +124,7 @@ export function ImageEditForm({ image, onSaved }: ImageEditFormProps) {
   // Performer search
   const [performerOptions, setPerformerOptions] = useState<EntityOption[]>([]);
   const [searchPerformers, { data: performerData, loading: performerLoading }] =
-    useLazyQuery(GQL.FindPerformersDocument);
+    useLazyQuery(GQL.FindPerformersForSelectDocument);
 
   useEffect(() => {
     if (performerData) {
@@ -140,7 +140,7 @@ export function ImageEditForm({ image, onSaved }: ImageEditFormProps) {
   // Tag search
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
 
   useEffect(() => {
@@ -154,7 +154,7 @@ export function ImageEditForm({ image, onSaved }: ImageEditFormProps) {
   // Gallery search
   const [galleryOptions, setGalleryOptions] = useState<EntityOption[]>([]);
   const [searchGalleries, { data: galleryData, loading: galleryLoading }] =
-    useLazyQuery(GQL.FindGalleriesDocument);
+    useLazyQuery(GQL.FindGalleriesForSelectDocument);
 
   useEffect(() => {
     if (galleryData) {

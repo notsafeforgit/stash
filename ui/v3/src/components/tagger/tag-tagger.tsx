@@ -606,6 +606,7 @@ export const TagTagger: React.FC<ITagTaggerProps> = ({ tags }) => {
   }, [batchJobId, client, intl]);
   useSubscription(GQL.JobsProgressSubscribeDocument, {
     skip: batchJobId === null,
+    fetchPolicy: "no-cache",
     onData: ({ data: { data } }) => {
       const update = data?.jobsProgressSubscribe;
       if (update?.job.id === batchJobId)

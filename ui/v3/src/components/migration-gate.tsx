@@ -111,6 +111,7 @@ function useMigrationJob(
 
   useSubscription(GQL.JobsLifecycleSubscribeDocument, {
     skip: !jobID,
+    fetchPolicy: "no-cache",
     onData: ({ data: payload }) => {
       const event = payload.data?.jobsLifecycleSubscribe;
       if (!event || event.job.id !== jobID) return;
@@ -126,6 +127,7 @@ function useMigrationJob(
 
   useSubscription(GQL.JobsProgressSubscribeDocument, {
     skip: !jobID,
+    fetchPolicy: "no-cache",
     onData: ({ data: payload }) => {
       const event = payload.data?.jobsProgressSubscribe;
       if (!event || event.job.id !== jobID) return;

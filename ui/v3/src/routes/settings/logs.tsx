@@ -97,11 +97,12 @@ function SettingsLogsPage() {
     // oldest retained entry is at the top and new entries append at the bottom.
     const initial = toEntries([...initialData.logs].reverse());
     setEntries((prev) => [...initial, ...prev].slice(-MAX_LOG_ENTRIES));
-  });
+  }, [initialData]);
 
   const { error: subscriptionError } = useSubscription(
     GQL.LoggingSubscribeDocument,
     {
+      fetchPolicy: "no-cache",
       onData: ({ data }) => {
         const incoming = data.data?.loggingSubscribe;
         if (!incoming?.length) return;

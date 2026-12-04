@@ -10,7 +10,7 @@ import {
   numberColumn,
 } from "src/components/list/table-columns";
 
-type TagItem = GQL.FindTagsQuery["findTags"]["tags"][number];
+type TagItem = GQL.FindTagsForListQuery["findTags"]["tags"][number];
 
 export function useTagTableColumns(): ColumnDef<TagItem>[] {
   const intl = useIntl();

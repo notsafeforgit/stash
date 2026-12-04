@@ -43,7 +43,7 @@ import {
   type LightboxSlide,
   type SceneSlide,
 } from "src/components/lightbox";
-import { imageToSlide } from "src/components/list/entity-list-configs";
+import { imageToSlide } from "src/components/list/image-to-slide";
 import { objectTitle } from "src/core/files";
 import { useFrontPageRowState } from "./front-page-state";
 import { QueryError } from "@/components/query-error";
@@ -433,15 +433,9 @@ export function SceneCarouselRow({
   const [index, setIndex] = useState(0);
   const { setRefAt, scrollToIndex } = useCardScrollRefs(scenes.length);
   const slides = useMemo(() => scenes.map(sceneToCarouselSlide), [scenes]);
-
-  return (
-    <RecommendationRow
-      heading={heading}
-      viewAllHref="/scenes"
-      mode={GQL.FilterMode.Scenes}
-      loading={loading && !data}
-    >
-      {scenes.map((scene, i) => (
+  const cards = useMemo(
+    () =>
+      scenes.map((scene, i) => (
         <SnapCard key={scene.id} kind="scene" index={i} ref={setRefAt(i)}>
           <SceneCard
             scene={scene}
@@ -451,7 +445,18 @@ export function SceneCarouselRow({
             }}
           />
         </SnapCard>
-      ))}
+      )),
+    [scenes, setRefAt],
+  );
+
+  return (
+    <RecommendationRow
+      heading={heading}
+      viewAllHref="/scenes"
+      mode={GQL.FilterMode.Scenes}
+      loading={loading && !data}
+    >
+      {cards}
       {open && (
         <SceneLightbox
           open
@@ -698,15 +703,9 @@ export function ImageCarouselRow({
     () => images.map(imageToSlide),
     [images],
   );
-
-  return (
-    <RecommendationRow
-      heading={heading}
-      viewAllHref="/images"
-      mode={GQL.FilterMode.Images}
-      loading={loading && !data}
-    >
-      {images.map((image, i) => (
+  const cards = useMemo(
+    () =>
+      images.map((image, i) => (
         <SnapCard key={image.id} kind="image" index={i} ref={setRefAt(i)}>
           <ImageCard
             image={image}
@@ -716,7 +715,18 @@ export function ImageCarouselRow({
             }}
           />
         </SnapCard>
-      ))}
+      )),
+    [images, setRefAt],
+  );
+
+  return (
+    <RecommendationRow
+      heading={heading}
+      viewAllHref="/images"
+      mode={GQL.FilterMode.Images}
+      loading={loading && !data}
+    >
+      {cards}
       {open && (
         <Lightbox
           open
@@ -755,7 +765,7 @@ export function TagCarouselRow({
     direction,
     filterProp,
   );
-  const { data, loading } = useQuery(GQL.FindTagsDocument, {
+  const { data, loading } = useQuery(GQL.FindTagsForListDocument, {
     variables: {
       filter: filter.makeFindFilter(),
       tag_filter_ast: filter.makeFilterAST(),
@@ -822,15 +832,9 @@ export function MarkerCarouselRow({
   const [index, setIndex] = useState(0);
   const { setRefAt, scrollToIndex } = useCardScrollRefs(markers.length);
   const slides = useMemo(() => markers.map(markerToCarouselSlide), [markers]);
-
-  return (
-    <RecommendationRow
-      heading={heading}
-      viewAllHref="/scenes/markers"
-      mode={GQL.FilterMode.SceneMarkers}
-      loading={loading && !data}
-    >
-      {markers.map((marker, i) => (
+  const cards = useMemo(
+    () =>
+      markers.map((marker, i) => (
         <SnapCard key={marker.id} kind="marker" index={i} ref={setRefAt(i)}>
           <MarkerCard
             marker={marker}
@@ -840,7 +844,18 @@ export function MarkerCarouselRow({
             }}
           />
         </SnapCard>
-      ))}
+      )),
+    [markers, setRefAt],
+  );
+
+  return (
+    <RecommendationRow
+      heading={heading}
+      viewAllHref="/scenes/markers"
+      mode={GQL.FilterMode.SceneMarkers}
+      loading={loading && !data}
+    >
+      {cards}
       {open && (
         <SceneLightbox
           open

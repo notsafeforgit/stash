@@ -651,6 +651,8 @@ export function PackageManager({
   }
 
   useSubscription(GQL.JobsLifecycleSubscribeDocument, {
+    skip: !activeJob,
+    fetchPolicy: "no-cache",
     onData: ({ data: payload }) => {
       const event = payload.data?.jobsLifecycleSubscribe;
       if (!event || event.type !== GQL.JobStatusUpdateType.Remove) return;
@@ -660,6 +662,7 @@ export function PackageManager({
 
   useSubscription(GQL.JobsProgressSubscribeDocument, {
     skip: !activeJob,
+    fetchPolicy: "no-cache",
     onData: ({ data: payload }) => {
       const event = payload.data?.jobsProgressSubscribe;
       if (!event || event.job.id !== activeJobRef.current?.id) return;

@@ -151,20 +151,20 @@ export function ImageBulkEditSheet({
 
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
 
   const [performerOptions, setPerformerOptions] = useState<EntityOption[]>([]);
   const [searchPerformers, { data: performerData, loading: performerLoading }] =
-    useLazyQuery(GQL.FindPerformersDocument);
+    useLazyQuery(GQL.FindPerformersForSelectDocument);
 
   const [studioOptions, setStudioOptions] = useState<EntityOption[]>([]);
   const [searchStudios, { data: studioData, loading: studioLoading }] =
-    useLazyQuery(GQL.FindStudiosDocument);
+    useLazyQuery(GQL.FindStudiosForSelectDocument);
 
   const [galleryOptions, setGalleryOptions] = useState<EntityOption[]>([]);
   const [searchGalleries, { data: galleryData, loading: galleryLoading }] =
-    useLazyQuery(GQL.FindGalleriesDocument);
+    useLazyQuery(GQL.FindGalleriesForSelectDocument);
 
   useEffect(() => {
     if (tagData)

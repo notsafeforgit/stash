@@ -269,14 +269,14 @@ export function SceneEditForm(props: SceneEditFormProps) {
   const [studioOptions, setStudioOptions] = useState<EntityOption[]>([]);
 
   const [searchPerformers, { data: performerData, loading: performerLoading }] =
-    useLazyQuery(GQL.FindPerformersDocument);
+    useLazyQuery(GQL.FindPerformersForSelectDocument);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
   const [searchGalleries, { data: galleryData, loading: galleryLoading }] =
-    useLazyQuery(GQL.FindGalleriesDocument);
+    useLazyQuery(GQL.FindGalleriesForSelectDocument);
   const [searchStudios, { data: studioData, loading: studioLoading }] =
-    useLazyQuery(GQL.FindStudiosDocument);
+    useLazyQuery(GQL.FindStudiosForSelectDocument);
 
   useEffect(() => {
     if (performerData) {

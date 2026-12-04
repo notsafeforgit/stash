@@ -611,7 +611,7 @@ export function PerformerEditForm(props: PerformerEditFormProps) {
   // ── Async search ──
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
 
   useEffect(() => {

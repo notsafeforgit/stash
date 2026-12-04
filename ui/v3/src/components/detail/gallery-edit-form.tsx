@@ -120,7 +120,7 @@ export function GalleryEditForm({
   // Studio search
   const [studioOptions, setStudioOptions] = useState<EntityOption[]>([]);
   const [searchStudios, { data: studioData, loading: studioLoading }] =
-    useLazyQuery(GQL.FindStudiosDocument);
+    useLazyQuery(GQL.FindStudiosForSelectDocument);
 
   useEffect(() => {
     if (studioData) {
@@ -133,7 +133,7 @@ export function GalleryEditForm({
   // Performer search
   const [performerOptions, setPerformerOptions] = useState<EntityOption[]>([]);
   const [searchPerformers, { data: performerData, loading: performerLoading }] =
-    useLazyQuery(GQL.FindPerformersDocument);
+    useLazyQuery(GQL.FindPerformersForSelectDocument);
 
   useEffect(() => {
     if (performerData) {
@@ -149,7 +149,7 @@ export function GalleryEditForm({
   // Tag search
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
 
   useEffect(() => {

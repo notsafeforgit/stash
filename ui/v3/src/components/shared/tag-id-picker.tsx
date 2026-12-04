@@ -28,7 +28,7 @@ export function TagIdPicker({
   const [option, setOption] = useState<EntityOption | null>(null);
   const [options, setOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: searchData, loading: searchLoading }] =
-    useLazyQuery(GQL.FindTagsDocument);
+    useLazyQuery(GQL.FindTagsForSelectDocument);
   const [fetchTag] = useLazyQuery(GQL.FindTagDocument);
 
   // Resolve the stored ID once to a display name.

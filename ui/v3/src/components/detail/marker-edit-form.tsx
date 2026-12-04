@@ -145,7 +145,7 @@ export function MarkerEditForm({
   // ── Async-search options ──
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
   useEffect(() => {
     if (tagData) {

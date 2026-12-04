@@ -243,7 +243,7 @@ export function GroupEditForm(props: GroupEditFormProps) {
   // Studio search
   const [studioOptions, setStudioOptions] = useState<EntityOption[]>([]);
   const [searchStudios, { data: studioData, loading: studioLoading }] =
-    useLazyQuery(GQL.FindStudiosDocument);
+    useLazyQuery(GQL.FindStudiosForSelectDocument);
 
   useEffect(() => {
     if (studioData) {
@@ -256,7 +256,7 @@ export function GroupEditForm(props: GroupEditFormProps) {
   // Tag search
   const [tagOptions, setTagOptions] = useState<EntityOption[]>([]);
   const [searchTags, { data: tagData, loading: tagLoading }] = useLazyQuery(
-    GQL.FindTagsDocument,
+    GQL.FindTagsForSelectDocument,
   );
 
   useEffect(() => {

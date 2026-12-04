@@ -203,7 +203,9 @@ func (f *FFMpeg) hwCanFullHWTranscodeWithEncoder(ctx context.Context, codec Vide
 	args = f.hwDeviceInit(args, codec, true)
 	args = displayRotationInputArgs(args, displayRotation, true)
 	args = args.Input(vf.Path)
-	args = args.Duration(1)
+	// Two frames verify full hardware decode, filter, and encode initialization
+	// without burning a full second of 4K video on cold stream startup.
+	args = append(args, "-frames:v", "2")
 
 	args = append(args, encoderArgs...)
 	args = args.VideoFilter(videoFilter)

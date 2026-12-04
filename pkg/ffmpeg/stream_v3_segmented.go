@@ -164,73 +164,8 @@ var (
 	V3StreamTypeHLS = &V3StreamType{
 		Name:        "hls",
 		SegmentType: V3SegmentTypeFMP4,
-		Args: func(codec VideoCodec, segment int, videoFilter VideoFilter, videoOnly bool, outputDir string, frameRate float64) (args Args) {
-			args = CodecInit(codec)
-			gop := hlsGopSize(frameRate)
-			// Pin the output frame rate. Without an explicit `-r` here,
-			// libx264 falls back to the muxer/codec default (25 fps) when
-			// the input demuxer can't surface a frame rate the encoder
-			// trusts — observed on iPhone-recorded HLG HDR AV1 (avg
-			// frame rate `19001/317`, time base `1/1000`). That defaults
-			// libx264's timebase to `1/12800` with 512 ticks per frame
-			// (40 ms), and `-fps_mode auto` then drops ~70% of source
-			// frames to fit the 25 fps slot rate — the dropped-frame
-			// pattern is the visible judder users see on transcode
-			// while direct stream plays smoothly.
-			//
-			// Pair with `-fps_mode cfr` so frames pass through to a
-			// uniform output cadence at the declared rate; for sources
-			// whose actual PTS deltas already match (every CFR source),
-			// this is a 1:1 pass-through with no drops or duplicates.
-			// `frameRate` is the float we have at this layer (rounded
-			// to 2 decimals); for NTSC fractionals (59.94) the tiny
-			// rounding vs the true 60000/1001 yields ~1 frame drop per
-			// hour — well below visual threshold.
-			rateArg := "25"
-			if frameRate > 0 {
-				rateArg = fmt.Sprintf("%g", frameRate)
-			}
-			args = append(args,
-				"-r", rateArg,
-				"-fps_mode:v", "cfr",
-				"-flags", "+cgop",
-				// `-g` + `-keyint_min` is the universal keyframe-interval
-				// control that all H.264 encoders honour, including the
-				// hardware ones that ignore `-force_key_frames` (notably
-				// h264_qsv). Setting `keyint_min == g` forbids the encoder
-				// from shrinking the interval on scene changes, so segments
-				// stay a consistent length.
-				"-g", fmt.Sprint(gop),
-				"-keyint_min", fmt.Sprint(gop),
-				// Count frames: floating-point time comparisons can miss an
-				// IDR boundary at fractional rates, producing an extra frame
-				// that overlaps a cached segment from a different seek/run.
-				"-force_key_frames", fmt.Sprintf("expr:gte(n,n_forced*%d)", gop),
-			)
-			// Normalize per-track PTS to zero at the encoder so the two
-			// tracks align inside each segment. Source files (especially
-			// iOS-recorded M4V with a container-level audio edit list) can
-			// deliver the audio track ~1.2 s later than the video track
-			// after `-ss` input seek. Native HLS players play the video's
-			// declared PTS as-is; with skewed start times on the two
-			// tracks, Safari's AVFoundation pipeline stalls the video track
-			// while the audio keeps going. setpts/asetpts forces both to
-			// start at 0 independently.
-			videoFilter = videoFilter.Append("setpts=PTS-STARTPTS")
-			args = args.VideoFilter(videoFilter)
-			if videoOnly {
-				args = append(args, "-an")
-			} else {
-				args = append(args,
-					"-af", "asetpts=PTS-STARTPTS",
-					"-c:a", "aac",
-					"-ac", "2",
-				)
-			}
-			// Transcode: both tracks re-encoded with setpts/asetpts → both need
-			// the segment-aligned offset to undo the per-run PTS reset.
-			args = append(args, hlsSegmentArgs(segment, videoOnly, outputDir, frameRate, true, true)...)
-			return
+		Args: func(codec VideoCodec, segment int, videoFilter VideoFilter, videoOnly bool, outputDir string, frameRate float64) Args {
+			return hlsTranscodeArgs(codec, segment, videoFilter, videoOnly, outputDir, frameRate, hlsGopSize(frameRate))
 		},
 	}
 	// V3StreamTypeHLSCopyFMP4 remuxes (no re-encode) the source's video and audio
@@ -305,6 +240,112 @@ var (
 		},
 	}
 )
+
+// hlsTranscodeArgs builds the H.264 (+ optional AAC) fMP4 HLS transcode
+// arguments. `gop` sets the IDR cadence; `hlsSegmentArgs` still aligns segment
+// boundaries to `hlsSegmentDuration(frameRate)` so a divisor of `hlsGopSize`
+// puts extra intra-segment keyframes into scrub segments without changing
+// segment lengths or manifest timing.
+func hlsTranscodeArgs(codec VideoCodec, segment int, videoFilter VideoFilter, videoOnly bool, outputDir string, frameRate float64, gop int) Args {
+	args := CodecInit(codec)
+	// Pin the output frame rate. Without an explicit `-r` here,
+	// libx264 falls back to the muxer/codec default (25 fps) when
+	// the input demuxer can't surface a frame rate the encoder
+	// trusts — observed on iPhone-recorded HLG HDR AV1 (avg
+	// frame rate `19001/317`, time base `1/1000`). That defaults
+	// libx264's timebase to `1/12800` with 512 ticks per frame
+	// (40 ms), and `-fps_mode auto` then drops ~70% of source
+	// frames to fit the 25 fps slot rate — the dropped-frame
+	// pattern is the visible judder users see on transcode
+	// while direct stream plays smoothly.
+	//
+	// Pair with `-fps_mode cfr` so frames pass through to a
+	// uniform output cadence at the declared rate; for sources
+	// whose actual PTS deltas already match (every CFR source),
+	// this is a 1:1 pass-through with no drops or duplicates.
+	// `frameRate` is the float we have at this layer (rounded
+	// to 2 decimals); for NTSC fractionals (59.94) the tiny
+	// rounding vs the true 60000/1001 yields ~1 frame drop per
+	// hour — well below visual threshold.
+	rateArg := "25"
+	if frameRate > 0 {
+		rateArg = fmt.Sprintf("%g", frameRate)
+	}
+	args = append(args,
+		"-r", rateArg,
+		"-fps_mode:v", "cfr",
+		"-flags", "+cgop",
+		// `-g` + `-keyint_min` is the universal keyframe-interval
+		// control that all H.264 encoders honour, including the
+		// hardware ones that ignore `-force_key_frames` (notably
+		// h264_qsv). Setting `keyint_min == g` forbids the encoder
+		// from shrinking the interval on scene changes, so segments
+		// stay a consistent length.
+		"-g", fmt.Sprint(gop),
+		"-keyint_min", fmt.Sprint(gop),
+		// Count frames: floating-point time comparisons can miss an
+		// IDR boundary at fractional rates, producing an extra frame
+		// that overlaps a cached segment from a different seek/run.
+		"-force_key_frames", fmt.Sprintf("expr:gte(n,n_forced*%d)", gop),
+	)
+	// Normalize per-track PTS to zero at the encoder so the two
+	// tracks align inside each segment. Source files (especially
+	// iOS-recorded M4V with a container-level audio edit list) can
+	// deliver the audio track ~1.2 s later than the video track
+	// after `-ss` input seek. Native HLS players play the video's
+	// declared PTS as-is; with skewed start times on the two
+	// tracks, Safari's AVFoundation pipeline stalls the video track
+	// while the audio keeps going. setpts/asetpts forces both to
+	// start at 0 independently.
+	videoFilter = videoFilter.Append("setpts=PTS-STARTPTS")
+	args = args.VideoFilter(videoFilter)
+	if videoOnly {
+		args = append(args, "-an")
+	} else {
+		args = append(args,
+			"-af", "asetpts=PTS-STARTPTS",
+			"-c:a", "aac",
+			"-ac", "2",
+		)
+	}
+	// Transcode: both tracks re-encoded with setpts/asetpts → both need
+	// the segment-aligned offset to undo the per-run PTS reset.
+	args = append(args, hlsSegmentArgs(segment, videoOnly, outputDir, frameRate, true, true)...)
+	return args
+}
+
+// hlsScrubGopSize chooses an intra-segment keyframe interval (~0.5 s) that
+// divides the 2 s HLS segment GOP evenly. Denser keyframes cut client seek
+// decode depth inside each scrub segment by up to 4x while keeping segment
+// boundaries and frame cadence identical to hlsSegmentDuration.
+func hlsScrubGopSize(frameRate float64) int {
+	segGop := hlsGopSize(frameRate)
+	for _, divisor := range []int{4, 3, 2} {
+		if segGop >= divisor*8 && segGop%divisor == 0 {
+			return segGop / divisor
+		}
+	}
+	return segGop
+}
+
+// hlsScrubCodecArgs appends fastest low-latency encoder overrides for
+// ephemeral 240p scrub segments.
+func hlsScrubCodecArgs(codec VideoCodec) Args {
+	switch codec {
+	case VideoCodecLibX264:
+		return Args{"-preset", "ultrafast", "-crf", "28"}
+	case VideoCodecN264H:
+		return Args{"-preset", "p1", "-tune", "ull", "-rc-lookahead", "0"}
+	case VideoCodecN264:
+		return Args{"-preset", "p1", "-tune", "ull"}
+	case VideoCodecI264, VideoCodecI264C:
+		return Args{"-preset", "veryfast"}
+	case VideoCodecV264:
+		return Args{"-qp", "24"}
+	default:
+		return nil
+	}
+}
 
 // hlsSegmentArgs returns the shared HLS muxer args used by both transcode
 // and codec-copy variants. With -var_stream_map ffmpeg writes per-track
@@ -605,11 +646,15 @@ func (t V3StreamType) FileDir(hash string, maxTranscodeSize int) string {
 }
 
 // A scrub preview is a separate, silent, low-resolution H.264 session. Reuse
-// the normal frame cadence, hardware decode and SDR conversion pipeline.
+// the normal frame cadence, hardware decode and SDR conversion pipeline, while
+// placing denser intra-segment keyframes (~0.5 s) and fastest encode presets
+// for low-latency scrubbing.
 var V3StreamTypeHLSScrub = &V3StreamType{
 	Name:        "hls-scrub",
 	SegmentType: V3SegmentTypeFMP4,
-	Args:        V3StreamTypeHLS.Args,
+	Args: func(codec VideoCodec, segment int, videoFilter VideoFilter, videoOnly bool, outputDir string, frameRate float64) Args {
+		return hlsTranscodeArgs(codec, segment, videoFilter, videoOnly, outputDir, frameRate, hlsScrubGopSize(frameRate))
+	},
 }
 
 func v3HLSGetCodec(sm *StreamManager, name string) (codec VideoCodec) {
@@ -649,19 +694,101 @@ func (s *v3RunningStream) tracks() []Track {
 	return []Track{TrackVideo, TrackAudio}
 }
 
+type v3FileIdentity struct {
+	path        string
+	size        int64
+	modTimeNano int64
+}
+
+func statV3FileIdentity(path string) (v3FileIdentity, bool) {
+	if path == "" {
+		return v3FileIdentity{}, false
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return v3FileIdentity{}, false
+	}
+	return v3FileIdentity{
+		path:        path,
+		size:        info.Size(),
+		modTimeNano: info.ModTime().UnixNano(),
+	}, true
+}
+
+type v3SourceInfoCacheKey struct {
+	file  v3FileIdentity
+	model videoColorMetadata
+}
+
+type v3SourceInfo struct {
+	displayRotation int64
+	sourceColor     videoColorMetadata
+}
+
+type v3FullHWCacheKey struct {
+	file            v3FileIdentity
+	codecName       string
+	codecCodeName   string
+	displayRotation int64
+	filter          string
+	encoderArgs     string
+}
+
+func (sm *StreamManager) probeSourceInfoCached(vf *models.VideoFile) v3SourceInfo {
+	modelColor := colorMetadataFromModel(vf)
+	fallback := v3SourceInfo{sourceColor: modelColor}
+	if sm.ffprobe == nil {
+		return fallback
+	}
+	id, hasID := statV3FileIdentity(vf.Path)
+	key := v3SourceInfoCacheKey{file: id, model: modelColor}
+	if hasID && sm.v3SourceInfoCache != nil {
+		if cached, ok := sm.v3SourceInfoCache.Get(key); ok {
+			return cached
+		}
+	}
+	probe, err := sm.ffprobe.NewVideoFile(vf.Path)
+	if err != nil {
+		TranscodeDebugf("[transcode] could not probe source rotation/color: %v", err)
+		return fallback
+	}
+	info := v3SourceInfo{
+		displayRotation: probe.Rotation,
+		sourceColor:     sourceColorMetadata(vf, probe),
+	}
+	if hasID && sm.v3SourceInfoCache != nil {
+		sm.v3SourceInfoCache.Add(key, info)
+	}
+	return info
+}
+
+func (sm *StreamManager) canFullHWTranscodeCached(codec VideoCodec, vf *models.VideoFile, displayRotation int64, filter VideoFilter, encoderArgs Args) bool {
+	id, hasID := statV3FileIdentity(vf.Path)
+	key := v3FullHWCacheKey{
+		file:            id,
+		codecName:       codec.Name,
+		codecCodeName:   codec.CodeName,
+		displayRotation: displayRotation,
+		filter:          string(filter),
+		encoderArgs:     strings.Join(encoderArgs, "\x00"),
+	}
+	if hasID && sm.v3FullHWCache != nil {
+		if cached, ok := sm.v3FullHWCache.Get(key); ok {
+			return cached
+		}
+	}
+	supported := sm.encoder.hwCanFullHWTranscodeWithEncoder(sm.context, codec, vf, displayRotation, filter, encoderArgs)
+	if hasID && sm.v3FullHWCache != nil && sm.context.Err() == nil {
+		sm.v3FullHWCache.Add(key, supported)
+	}
+	return supported
+}
+
 func (s *v3RunningStream) probeSourceInfo(sm *StreamManager) {
 	s.sourceInfoOnce.Do(func() {
-		s.sourceColor = colorMetadataFromModel(s.vf)
-		if sm.ffprobe == nil {
-			return
-		}
-		probe, err := sm.ffprobe.NewVideoFile(s.vf.Path)
-		if err != nil {
-			TranscodeDebugf("[transcode] could not probe source rotation/color: %v", err)
-			return
-		}
-		s.displayRotation = probe.Rotation
-		s.sourceColor = sourceColorMetadata(s.vf, probe)
+		info := sm.probeSourceInfoCached(s.vf)
+		s.displayRotation = info.displayRotation
+		s.sourceColor = info.sourceColor
 	})
 }
 
@@ -700,7 +827,7 @@ func (s *v3RunningStream) makeStreamArgs(sm *StreamManager, segment int) Args {
 			filter = prependVideoFilter(rotationFilter, filter)
 			width, height := scaledDimensions(s.vf, s.maxTranscodeSize)
 			encoderArgs := append(CodecInit(codec), liveHEVCHLSEncoding(width, height, s.vf.FrameRateFinite()).args(codec)...)
-			s.fullHW = sm.encoder.hwCanFullHWTranscodeWithEncoder(sm.context, codec, s.vf, displayRotation, filter, encoderArgs)
+			s.fullHW = sm.canFullHWTranscodeCached(codec, s.vf, displayRotation, filter, encoderArgs)
 		case toneMap:
 			rotationFilter, rotationOK := hardwareDisplayRotationFilter(codec, displayRotation)
 			filter, toneMapOK := sm.encoder.hlsHDRFilter(codec, s.sourceColor, true)
@@ -709,9 +836,14 @@ func (s *v3RunningStream) makeStreamArgs(sm *StreamManager, segment int) Args {
 			}
 			filter = prependVideoFilter(rotationFilter, filter)
 			filter = prependVideoFilter(filter, sm.encoder.hwMaxResFilter(codec, s.vf, s.maxTranscodeSize, true))
-			s.fullHW = sm.encoder.hwCanFullHWTranscodeWithFilter(sm.context, codec, s.vf, displayRotation, filter)
+			s.fullHW = sm.canFullHWTranscodeCached(codec, s.vf, displayRotation, filter, CodecInit(codec))
 		default:
-			s.fullHW = sm.encoder.hwCanFullHWTranscodeWithRotation(sm.context, codec, s.vf, s.maxTranscodeSize, displayRotation)
+			rotationFilter, rotationOK := hardwareDisplayRotationFilter(codec, displayRotation)
+			if !rotationOK {
+				return
+			}
+			filter := prependVideoFilter(rotationFilter, sm.encoder.hwMaxResFilter(codec, s.vf, s.maxTranscodeSize, true))
+			s.fullHW = sm.canFullHWTranscodeCached(codec, s.vf, displayRotation, filter, CodecInit(codec))
 		}
 	})
 	fullhw := s.fullHW
@@ -755,6 +887,9 @@ func (s *v3RunningStream) makeStreamArgs(sm *StreamManager, segment int) Args {
 	} else if preserveHDR {
 		width, height := scaledDimensions(s.vf, s.maxTranscodeSize)
 		args = append(args, liveHEVCHLSEncoding(width, height, frameRate).args(codec)...)
+	}
+	if s.streamType == V3StreamTypeHLSScrub {
+		args = append(args, hlsScrubCodecArgs(codec)...)
 	}
 	if codec == VideoCodecCopy && (s.vf.VideoCodec == H265 || s.vf.VideoCodec == Hevc) {
 		args = append(args, "-tag:v", "hvc1")

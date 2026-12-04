@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	lru "github.com/hashicorp/golang-lru/v2"
+
 	"github.com/stashapp/stash/pkg/fsutil"
 	"github.com/stashapp/stash/pkg/logger"
 	"github.com/stashapp/stash/pkg/models"
@@ -33,12 +35,14 @@ type StreamManager struct {
 	shutdownOnce sync.Once
 	shutdownDone chan struct{}
 
-	runningStreams   map[string]*runningStream
-	v3RunningStreams map[string]*v3RunningStream
-	v3ClosedSessions map[v3StreamSessionKey]time.Time
-	streamsMutex     sync.Mutex
-	downloadProgress downloadProgressStore
-	keyframes        *keyframeService
+	runningStreams    map[string]*runningStream
+	v3RunningStreams  map[string]*v3RunningStream
+	v3ClosedSessions  map[v3StreamSessionKey]time.Time
+	v3SourceInfoCache *lru.Cache[v3SourceInfoCacheKey, v3SourceInfo]
+	v3FullHWCache     *lru.Cache[v3FullHWCacheKey, bool]
+	streamsMutex      sync.Mutex
+	downloadProgress  downloadProgressStore
+	keyframes         *keyframeService
 }
 
 type StreamManagerConfig interface {
@@ -55,17 +59,22 @@ func NewStreamManager(cacheDir string, encoder *FFMpeg, ffprobe *FFProbe, config
 
 	ctx, cancel := context.WithCancel(context.Background())
 
+	sourceInfoCache, _ := lru.New[v3SourceInfoCacheKey, v3SourceInfo](512)
+	fullHWCache, _ := lru.New[v3FullHWCacheKey, bool](512)
+
 	ret := &StreamManager{
-		cacheDir:         cacheDir,
-		encoder:          encoder,
-		ffprobe:          ffprobe,
-		config:           config,
-		lockManager:      lockManager,
-		context:          ctx,
-		cancelFunc:       cancel,
-		runningStreams:   make(map[string]*runningStream),
-		v3RunningStreams: make(map[string]*v3RunningStream),
-		keyframes:        newKeyframeService(ctx, encoder, ffprobe),
+		cacheDir:          cacheDir,
+		encoder:           encoder,
+		ffprobe:           ffprobe,
+		config:            config,
+		lockManager:       lockManager,
+		context:           ctx,
+		cancelFunc:        cancel,
+		runningStreams:    make(map[string]*runningStream),
+		v3RunningStreams:  make(map[string]*v3RunningStream),
+		v3SourceInfoCache: sourceInfoCache,
+		v3FullHWCache:     fullHWCache,
+		keyframes:         newKeyframeService(ctx, encoder, ffprobe),
 	}
 
 	go func() {

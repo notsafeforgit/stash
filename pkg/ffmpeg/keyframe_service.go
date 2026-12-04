@@ -37,9 +37,9 @@ const KeyframeStoreFile = "keyframes.sqlite"
 
 // KeyframeStoreBudgets are the persistent byte budgets per kind. A packed
 // index costs about two bytes per keyframe (roughly 20 MB for a whole large
-// library); a 240p still is typically 5–15 KB.
+// library); a 240p still is typically 5–15 KB (256 MiB holds ~25k+ stills).
 func KeyframeStoreBudgets() map[string]int64 {
-	return map[string]int64{KeyframeStoreIndex: 64 << 20, KeyframeStoreStill: 64 << 20}
+	return map[string]int64{KeyframeStoreIndex: 64 << 20, KeyframeStoreStill: 256 << 20}
 }
 
 // KeyframeStore persists disposable keyframe data across restarts. Get returns
@@ -175,7 +175,7 @@ type keyframeService struct {
 
 func newKeyframeService(ctx context.Context, encoder *FFMpeg, probe *FFProbe) *keyframeService {
 	// At most ~400 KB each (a thinned all-intra index); typically tens of KB.
-	indexes, _ := lru.New[string, *keyframeIndex](64)
+	indexes, _ := lru.New[string, *keyframeIndex](256)
 	failures, _ := lru.New[string, keyframeFailure](1024)
 	stillWarnings, _ := lru.New[string, struct{}](256)
 	return &keyframeService{
@@ -362,19 +362,26 @@ func (s *keyframeService) run(job *keyframeIndexJob, src *keyframeSource) {
 		job.index = index
 		return
 	}
-	select {
-	case s.indexSlots <- struct{}{}:
-		defer func() { <-s.indexSlots }()
-	case <-job.ctx.Done():
-		job.err = errKeyframeIndexStopped
-		return
-	}
 	if s.probe == nil {
 		job.err = errors.New("ffprobe is unavailable")
 		return
 	}
 	started := time.Now()
-	index, err := s.probe.scanKeyframes(job.ctx, src.path, s.indexTimeout)
+	source := "mp4"
+	index, err := parseMP4Keyframes(src.path)
+	if err != nil {
+		// Only full-file ffprobe scans serialize on indexSlots; moov-only MP4
+		// reads finish in milliseconds without stalling behind an MKV/TS scan.
+		select {
+		case s.indexSlots <- struct{}{}:
+			defer func() { <-s.indexSlots }()
+		case <-job.ctx.Done():
+			job.err = errKeyframeIndexStopped
+			return
+		}
+		source = "ffprobe"
+		index, err = s.probe.scanKeyframes(job.ctx, src.path, s.indexTimeout)
+	}
 	elapsed := time.Since(started)
 	if err != nil {
 		switch {
@@ -391,7 +398,7 @@ func (s *keyframeService) run(job *keyframeIndexJob, src *keyframeSource) {
 		logger.Warnf("[keyframes] indexing %s failed after %d ms: %v", src.path, elapsed.Milliseconds(), err)
 		return
 	}
-	logger.Debugf("[keyframes] indexed %d keyframes of %s in %d ms", len(index.times), src.path, elapsed.Milliseconds())
+	logger.Debugf("[keyframes] indexed %d keyframes of %s via %s in %d ms", len(index.times), src.path, source, elapsed.Milliseconds())
 	job.index = index
 	s.indexes.Add(src.indexKey, index)
 	if store := s.getStore(); store != nil {

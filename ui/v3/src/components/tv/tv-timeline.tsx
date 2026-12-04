@@ -1,5 +1,5 @@
 import { useMsg } from "@/hooks/message";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   useScenePlayerControls,
   useScenePlayerValue,
@@ -85,6 +85,39 @@ export function TvTimeline({
     if (marker.seconds > sceneTime) break;
     currentMarker = marker;
   }
+  const handlePreviewChange = useCallback((visible: boolean) => {
+    if (visible) setPreviewOpened(true);
+    setPreviewVisible(visible);
+  }, []);
+  const handleSeekPreview = useCallback(
+    (next: number | null) =>
+      controls.previewSeek(next === null ? null : range.start + next),
+    [controls, range.start],
+  );
+  const handleSeek = useCallback(
+    (next: number) => controls.seek(range.start + next),
+    [controls, range.start],
+  );
+  const markersElement = useMemo(
+    () =>
+      showSceneMarkers ? (
+        <svg
+          aria-hidden
+          className="h-2 w-full text-white/40"
+          viewBox="0 0 1000 8"
+          preserveAspectRatio="none"
+        >
+          <title>{msg("tv.timeline_markers", "Scene markers")}</title>
+          <path
+            d={markerPath}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          />
+        </svg>
+      ) : null,
+    [showSceneMarkers, msg, markerPath],
+  );
   return (
     <div
       className="pointer-events-auto relative flex min-w-0 flex-col gap-1"
@@ -120,33 +153,11 @@ export function TvTimeline({
         bufferedRanges={bufferedRanges}
         previewPending={previewPending}
         bufferedOffset={-range.start}
-        onPreviewChange={(visible) => {
-          if (visible) setPreviewOpened(true);
-          setPreviewVisible(visible);
-        }}
+        onPreviewChange={handlePreviewChange}
         onScrubChange={setDraft}
-        onSeekPreview={(next) =>
-          controls.previewSeek(next === null ? null : range.start + next)
-        }
-        onSeek={(next) => controls.seek(range.start + next)}
-        markers={
-          showSceneMarkers && (
-            <svg
-              aria-hidden
-              className="h-2 w-full text-white/40"
-              viewBox="0 0 1000 8"
-              preserveAspectRatio="none"
-            >
-              <title>{msg("tv.timeline_markers", "Scene markers")}</title>
-              <path
-                d={markerPath}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              />
-            </svg>
-          )
-        }
+        onSeekPreview={handleSeekPreview}
+        onSeek={handleSeek}
+        markers={markersElement}
       />
     </div>
   );

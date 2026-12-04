@@ -8,6 +8,7 @@ import {
   type TvFilterChoice,
 } from "@/core/tv/settings";
 import { resolveTvQuery } from "@/core/tv/feed-query";
+import { prewarmCommonCodecs } from "@/components/player/player-utils";
 import { TvPage } from "@/components/tv/tv-page";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -51,6 +52,7 @@ export const Route = createFileRoute("/tv")({
     </div>
   ),
   loader: async ({ deps }) => {
+    prewarmCommonCodecs();
     const client = getClient();
     const result = await client.query({
       query: ConfigurationDocument,

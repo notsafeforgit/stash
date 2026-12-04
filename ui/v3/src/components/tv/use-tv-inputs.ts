@@ -56,6 +56,8 @@ export function useTvInputs({
     speed: number;
     key: string;
     started: boolean;
+    reverseTarget?: number;
+    previewing?: boolean;
   } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reverseTimer = useRef<ReturnType<typeof setInterval> | undefined>(
@@ -77,6 +79,17 @@ export function useTvInputs({
     const current = hold.current;
     hold.current = null;
     if (current?.started) {
+      if (
+        current.direction === -1 &&
+        current.previewing &&
+        current.reverseTarget !== undefined
+      ) {
+        if (current.key === latest.current.selectionKey) {
+          controls.seek(current.reverseTarget);
+        } else {
+          controls.previewSeek(null);
+        }
+      }
       // WebKit can finish a rate change using the prior playing state.
       // Restore pause first so releasing a hold cannot resume playback.
       if (current.wasPaused) controls.pause();
@@ -109,13 +122,30 @@ export function useTvInputs({
           controls.play();
         } else {
           controls.pause();
+          current.reverseTarget = controls.read().position;
           reverseTimer.current = setInterval(() => {
             const active = hold.current;
             if (!active || active.key !== latest.current.selectionKey) {
               endHold();
               return;
             }
-            controls.seekBy(-active.speed * 0.2);
+            const nextState = controls.read();
+            const nextTarget = Math.max(
+              0,
+              (active.reverseTarget ?? nextState.position) - active.speed * 0.2,
+            );
+            active.reverseTarget = nextTarget;
+            const buffered = nextState.bufferedRanges.some(
+              (r) => nextTarget >= r.start && nextTarget <= r.end,
+            );
+            if (!buffered || active.previewing) {
+              // Avoid 5 full HLS reload-source cycles/sec when holding reverse
+              // past backBufferLength; scrub-preview and commit once on release.
+              active.previewing = true;
+              controls.previewSeek(nextTarget);
+            } else {
+              controls.seek(nextTarget);
+            }
           }, 200);
         }
       }, delay);
@@ -160,10 +190,14 @@ export function useTvInputs({
     )
       endHold();
   }, [selectionKey, endHold, cancelTap]);
+  const dragHeightRef = useRef(0);
   const dragFeed = useCallback(
     (offset: number) => {
       if (latest.current.blocked || overlaysBlocked()) return;
-      const height = surface.current?.clientHeight ?? 0;
+      if (!dragHeightRef.current) {
+        dragHeightRef.current = surface.current?.clientHeight ?? 0;
+      }
+      const height = dragHeightRef.current;
       latest.current.drag(
         Math.max(-height * 0.8, Math.min(height * 0.8, offset)),
       );
@@ -172,6 +206,7 @@ export function useTvInputs({
   );
   const finishDrag = useCallback(
     (offset: number) => {
+      dragHeightRef.current = 0;
       if (
         !latest.current.blocked &&
         !overlaysBlocked() &&

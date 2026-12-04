@@ -72,14 +72,34 @@ export function useTvMediaWindow({
 
   useEffect(() => {
     let hidden = false;
+    let cancelled = false;
     const cancel = () => {
+      cancelled = true;
       for (const entry of state.entries) entry.cancelPreparation();
     };
     const prepare = () => {
       if (hidden || document.hidden || !ready) return;
-      // The active item always has first use of the decoder/GPU. Only after
-      // it is ready do neighbouring items start their bounded startup fetch.
-      for (const entry of state.entries) if (entry !== active) entry.prepare();
+      cancelled = false;
+      // Prioritize immediate forward neighbors (+1, +2, ...) before backward
+      // items (-1, -2, ...) and run sequentially so upcoming video #1 never
+      // competes with distant slots for HTTP connections or transcode workers.
+      const activeIndex = active ? state.entries.indexOf(active) : -1;
+      const ordered = state.entries
+        .filter((entry) => entry !== active)
+        .sort((a, b) => {
+          const da = state.entries.indexOf(a) - activeIndex;
+          const db = state.entries.indexOf(b) - activeIndex;
+          const aForward = da > 0;
+          const bForward = db > 0;
+          if (aForward !== bForward) return aForward ? -1 : 1;
+          return Math.abs(da) - Math.abs(db);
+        });
+      void (async () => {
+        for (const entry of ordered) {
+          if (cancelled || hidden || document.hidden) return;
+          await entry.prepare();
+        }
+      })();
     };
     const visibility = () => {
       if (document.hidden) cancel();
@@ -98,6 +118,7 @@ export function useTvMediaWindow({
     window.addEventListener("pagehide", pagehide);
     window.addEventListener("pageshow", pageshow);
     return () => {
+      cancel();
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", pagehide);
       window.removeEventListener("pageshow", pageshow);

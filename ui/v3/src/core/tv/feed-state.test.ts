@@ -191,6 +191,18 @@ describe("TV feed lifecycle", () => {
       false,
     );
     expect(controller.getSnapshot().tombstones).toContain("scene:8");
+    // Surviving upcoming items and pagination cursor remain intact.
+    expect(controller.getSnapshot().items.some((item) => item.id === "9")).toBe(
+      true,
+    );
+    expect(controller.getSnapshot().nextPage).toBeGreaterThan(1);
+
+    // Non-destructive metadata changes do not discard buffered items.
+    const beforeItems = controller.getSnapshot().items;
+    const beforeNextPage = controller.getSnapshot().nextPage;
+    controller.reconcile();
+    expect(controller.getSnapshot().items).toBe(beforeItems);
+    expect(controller.getSnapshot().nextPage).toBe(beforeNextPage);
     controller.dispose();
   });
 });

@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -312,6 +313,24 @@ export function TvPage({ query, settings, seed, search }: TvPageProps) {
   };
   const msg = useMsg();
   const range = planReady ? plan.range : { start: 0, end: 0 };
+  const isBoundedClip =
+    planReady &&
+    (active?.kind === "marker" ||
+      plan.range.start > 0 ||
+      (!active?.wholeScene && settings.window.kind !== "full"));
+  const handleNext = useCallback(() => selection.move(1), [selection]);
+  const handlePrevious = useCallback(() => selection.move(-1), [selection]);
+  const activityScope = useMemo(
+    () =>
+      active?.kind === "scene"
+        ? ({
+            kind: "online-scene" as const,
+            sceneId: active.sceneId,
+            visitKey: currentKey,
+          } as const)
+        : ({ kind: "marker" as const } as const),
+    [active?.kind, active?.sceneId, currentKey],
+  );
   return (
     <div
       ref={presentationRoot}
@@ -357,7 +376,7 @@ export function TvPage({ query, settings, seed, search }: TvPageProps) {
                         : plan.range.start
                       : undefined
                   }
-                  clipRange={planReady ? plan.range : undefined}
+                  clipRange={isBoundedClip ? plan.range : undefined}
                   autoplay={settings.autoplay}
                   autostartEnabled={
                     settings.autoplay &&
@@ -365,27 +384,16 @@ export function TvPage({ query, settings, seed, search }: TvPageProps) {
                   }
                   completionMode={completion}
                   onCompletionModeChange={setCompletion}
-                  onNext={
-                    interactionBlocked ? undefined : () => selection.move(1)
-                  }
-                  onPrevious={
-                    interactionBlocked ? undefined : () => selection.move(-1)
-                  }
+                  onNext={interactionBlocked ? undefined : handleNext}
+                  onPrevious={interactionBlocked ? undefined : handlePrevious}
                   fill
                   enablePinchZoom
-                  preload="metadata"
+                  preload={settings.autoplay ? "auto" : "metadata"}
+                  backgroundScrubPrepare={false}
                   onToggleFullscreenOverride={togglePresentation}
                   posterSrc={marker?.screenshot}
                   posterImage={marker?.preview_image}
-                  activityScope={
-                    active?.kind === "scene"
-                      ? {
-                          kind: "online-scene",
-                          sceneId: active.sceneId,
-                          visitKey: currentKey,
-                        }
-                      : { kind: "marker" }
-                  }
+                  activityScope={activityScope}
                   topOverlay={
                     active && (
                       <>

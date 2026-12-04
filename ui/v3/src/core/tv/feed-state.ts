@@ -255,13 +255,16 @@ export class TvFeedController {
     }
   }
   reconcile(deleted?: TvFeedItem) {
+    // Non-destructive metadata edits (O-counter, rating, tags, markers) update
+    // Apollo cache in place; truncating the queue or resetting nextPage to 1
+    // destroys preloaded upcoming sessions and breaks pagination past item 60.
+    if (!deleted) return;
     this.generation++;
     this.request?.abort();
     this.request = undefined;
     const removed = (item: TvFeedItem) =>
-      deleted &&
-      (item.key === deleted.key ||
-        (deleted.kind === "scene" && item.sceneId === deleted.sceneId));
+      item.key === deleted.key ||
+      (deleted.kind === "scene" && item.sceneId === deleted.sceneId);
     const tombstones = [
       ...this.state.tombstones,
       ...this.state.items.filter(removed).map((item) => item.key),
@@ -275,12 +278,16 @@ export class TvFeedController {
         : Math.max(0, Math.min(this.state.selected, survivors.length - 1));
     this.publish({
       ...this.state,
-      items: survivors.slice(0, selected + 1),
+      items: survivors,
       selected,
       tombstones,
-      nextPage: 1,
-      total: null,
-      exhausted: false,
+      total:
+        this.state.total === null
+          ? null
+          : Math.max(
+              0,
+              this.state.total - (this.state.items.length - survivors.length),
+            ),
       status: "ready",
       playback: removed(
         current ?? { kind: "scene", id: "", sceneId: "", key: "" },

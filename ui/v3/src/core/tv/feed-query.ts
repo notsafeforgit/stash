@@ -12,7 +12,7 @@ import { getFilterOptions } from "@/models/list-filter/factory";
 // Internal metadata-fetch policy. Keep request size stable for the feed's
 // lifetime because the server uses page-based offsets. Media is never preloaded.
 const PAGE_SIZE = 20;
-const PREFETCH_REMAINING = 2;
+const PREFETCH_REMAINING = 5;
 
 export interface TvFeedQuery {
   seed: number;
@@ -127,12 +127,18 @@ export async function resolveTvQuery(
         "Resolve the default filter conflict in the library, or select another TV filter",
       );
   }
-  const saved =
+  const [saved, extraSaved] = await Promise.all([
     filterChoice.kind === "saved"
-      ? await getSaved(filterChoice.id)
-      : filterChoice.kind === "default"
-        ? configuration.ui.defaultFilters?.[view]
-        : undefined;
+      ? getSaved(filterChoice.id)
+      : Promise.resolve(
+          filterChoice.kind === "default"
+            ? configuration.ui.defaultFilters?.[view]
+            : undefined,
+        ),
+    mode === "markers" && settings.markerSceneFilter
+      ? getSaved(settings.markerSceneFilter.id, "scenes")
+      : Promise.resolve(undefined),
+  ]);
   const model = filterModel(mode, configuration, saved);
   if (settings.sort) {
     if (
@@ -172,12 +178,8 @@ export async function resolveTvQuery(
         };
   if (orientationNode) roots.push(orientationNode);
   let extraScenes: GQL.TvSceneFilterInput | undefined;
-  if (mode === "markers" && settings.markerSceneFilter) {
-    const extra = filterModel(
-      "scenes",
-      configuration,
-      await getSaved(settings.markerSceneFilter.id, "scenes"),
-    );
+  if (mode === "markers" && extraSaved) {
+    const extra = filterModel("scenes", configuration, extraSaved);
     const sceneRoots: GQL.FilterAstNodeInput[] = [];
     const sceneAST = extra.makeFilterAST();
     if (sceneAST) sceneRoots.push(sceneAST.root);

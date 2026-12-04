@@ -74,13 +74,13 @@ export class TvPreparedItem {
     this.attempted = false;
   }
 
-  prepare() {
+  prepare(): Promise<void> {
     if (this.disposed || !this.retainers || this.activated || this.attempted)
-      return;
+      return Promise.resolve();
     this.attempted = true;
     const request = new AbortController();
     this.request = request;
-    void this.load(request).catch(() => {
+    return this.load(request).catch(() => {
       // Background preparation is optional. A failed preload must neither
       // interrupt playback nor hold an encoder indefinitely after an error.
       if (!request.signal.aborted && !this.activated && !this.disposed) {
@@ -92,13 +92,13 @@ export class TvPreparedItem {
 
   private async load(request: AbortController) {
     const { signal } = request;
+    // Allow Apollo query deduplication so swiping onto this item while
+    // FindScene is still in flight reuses the in-flight response instead of
+    // aborting and re-requesting the exact same scene.
     const response = await this.client.query({
       query: GQL.FindSceneDocument,
       variables: { id: this.item.sceneId },
       fetchPolicy: "cache-first",
-      // A cancelled warm-up must not abort the visible player's query for
-      // another marker belonging to the same scene.
-      context: { queryDeduplication: false, fetchOptions: { signal } },
     });
     signal.throwIfAborted();
     const scene = response.data?.findScene;
@@ -134,8 +134,17 @@ export class TvPreparedItem {
       this.settings.defaultQuality,
       { width: file?.width, height: file?.height },
     );
+    const isBoundedClip =
+      this.item.kind === "marker" ||
+      plan.range.start > 0 ||
+      (!this.item.wholeScene && this.settings.window.kind !== "full");
     const url = injectStreamSession(
-      scenePlayerSourceURL(source?.src, plan.range.start, plan.range, 0),
+      scenePlayerSourceURL(
+        source?.src,
+        plan.range.start,
+        isBoundedClip ? plan.range : undefined,
+        0,
+      ),
       this.session.id,
     );
     if (!url || this.activated || this.disposed) return;

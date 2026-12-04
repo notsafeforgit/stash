@@ -632,10 +632,6 @@ const MemoDataTableRow = memo(function MemoDataTableRow<TItem extends IHasID>({
     <TableRow
       data-state={isSelected ? "selected" : undefined}
       className={selecting ? "cursor-pointer" : undefined}
-      style={{
-        contentVisibility: "auto",
-        containIntrinsicSize: "auto 52px",
-      }}
       onClick={onRowClick}
     >
       {row.getVisibleCells().map((cell) => (

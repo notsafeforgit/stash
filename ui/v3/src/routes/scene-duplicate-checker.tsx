@@ -1518,10 +1518,6 @@ function DuplicateTable({
               return (
                 <TableRow
                   key={scene.id}
-                  style={{
-                    contentVisibility: "auto",
-                    containIntrinsicSize: "auto 88px",
-                  }}
                   className={cn(
                     groupDivider && "border-t-4",
                     groupDivider &&
@@ -1565,7 +1561,6 @@ function DuplicateTable({
                         preview={scene.preview_image}
                         thumbnail
                         loading="lazy"
-                        decoding="async"
                         src={scene.paths.screenshot ?? ""}
                         alt=""
                         className={cn(

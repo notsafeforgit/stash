@@ -70,7 +70,6 @@ function PreviewImageContent({
           />
         ))}
       <img
-        decoding="async"
         {...props}
         src={fallback || undefined}
         alt={alt}

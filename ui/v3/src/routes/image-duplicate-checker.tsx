@@ -1184,10 +1184,6 @@ function DuplicateTable({
               return (
                 <TableRow
                   key={image.id}
-                  style={{
-                    contentVisibility: "auto",
-                    containIntrinsicSize: "auto 112px",
-                  }}
                   className={cn(
                     groupDivider && "border-t-4",
                     groupDivider &&
@@ -1231,7 +1227,6 @@ function DuplicateTable({
                         preview={image.preview_image}
                         thumbnail
                         loading="lazy"
-                        decoding="async"
                         src={image.paths.thumbnail ?? ""}
                         alt=""
                         className={cn(

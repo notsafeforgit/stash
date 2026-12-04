@@ -132,8 +132,6 @@ export function PhotoAlbumWall<TItem extends IHasID>({
             width,
             height,
             touchAction: "pan-y",
-            contentVisibility: "auto",
-            containIntrinsicSize: `${Math.round(width)}px ${Math.round(height)}px`,
           }}
         >
           <DeferredMount

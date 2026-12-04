@@ -14,6 +14,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -24,13 +25,12 @@ import { HoverScrubber } from "./hover-scrubber";
 import { CardMediaContext } from "./card-media-context";
 import { useCardPress } from "./use-card-press";
 import { useSpriteInfo } from "src/hooks/use-sprite-info";
-import { useIsTruncated } from "src/hooks/use-is-truncated";
 import { useCardAspect } from "src/components/list/card-aspect-context";
 import { useCardLayout } from "src/components/list/card-layout-context";
 import { useMobileGridCols } from "src/components/list/mobile-grid-context";
 import { useIsTouch } from "src/utils/screen";
 import { useConfigurationContextOptional } from "src/hooks/config";
-import { PreviewDefaultType } from "src/core/generated-graphql";
+import { PreviewDefaultType } from "src/core/generated-schema";
 import {
   Tooltip,
   TooltipContent,
@@ -46,7 +46,6 @@ import {
 interface EntityCardCtx {
   id: string;
   label: string;
-  isHovered: boolean;
   /**
    * Viewport-width-based "narrow screen" flag. Use for layout/density
    * decisions (whether to show studio logo, rating ribbon, single-column
@@ -63,6 +62,8 @@ interface EntityCardCtx {
   isTouch: boolean;
   isDetails: boolean;
   isWall: boolean;
+  /** True inside geometry-only measurement passes so chips render plain spans. */
+  isMeasuring?: boolean;
   selected?: boolean;
   onSelectedChanged?: (selected: boolean, shiftKey: boolean) => void;
   onPreviewClick?: () => void;
@@ -71,12 +72,48 @@ interface EntityCardCtx {
 const EntityCardCtx = createContext<EntityCardCtx>({
   id: "",
   label: "",
-  isHovered: false,
   isMobile: false,
   isTouch: false,
   isDetails: false,
   isWall: false,
 });
+
+// Separate hover context so moving the mouse across cards only updates preview
+// surfaces rather than re-rendering the card title, subtitle, chips, and frame.
+const EntityCardHoverCtx = createContext(false);
+
+// Shared viewport observer for card preview videos so offscreen overscan rows
+// and Wall cards pause decoding instead of saturating hardware decoders.
+const cardVideoVisibilityCallbacks = new WeakMap<
+  Element,
+  (visible: boolean) => void
+>();
+let cardVideoObserver: IntersectionObserver | null = null;
+
+function observeCardVideoVisibility(
+  element: Element,
+  callback: (visible: boolean) => void,
+): () => void {
+  if (typeof IntersectionObserver === "undefined") return () => {};
+  if (!cardVideoObserver) {
+    cardVideoObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          cardVideoVisibilityCallbacks.get(entry.target)?.(
+            entry.isIntersecting,
+          );
+        }
+      },
+      { threshold: 0.01 },
+    );
+  }
+  cardVideoVisibilityCallbacks.set(element, callback);
+  cardVideoObserver.observe(element);
+  return () => {
+    cardVideoVisibilityCallbacks.delete(element);
+    cardVideoObserver?.unobserve(element);
+  };
+}
 
 // ── Root ─────────────────────────────────────────────────────────────────────
 
@@ -278,36 +315,52 @@ function EntityCardFrame({
     </article>
   );
 
+  const cardCtxValue = useMemo<EntityCardCtx>(
+    () => ({
+      id,
+      label,
+      isMobile,
+      isTouch,
+      isDetails,
+      isWall,
+      selected,
+      onSelectedChanged,
+      onPreviewClick,
+    }),
+    [
+      id,
+      label,
+      isMobile,
+      isTouch,
+      isDetails,
+      isWall,
+      selected,
+      onSelectedChanged,
+      onPreviewClick,
+    ],
+  );
+
   return (
-    <EntityCardCtx.Provider
-      value={{
-        id,
-        label,
-        isHovered,
-        isMobile,
-        isTouch,
-        isDetails,
-        isWall,
-        selected,
-        onSelectedChanged,
-        onPreviewClick,
-      }}
-    >
-      {contextMenu ? (
-        <ContextMenu
-          onOpenChange={(open) => {
-            if (open) {
-              press.cancel();
-              onContextMenuOpen?.();
-            }
-          }}
-        >
-          <ContextMenuTrigger className="h-full">{article}</ContextMenuTrigger>
-          {contextMenu}
-        </ContextMenu>
-      ) : (
-        article
-      )}
+    <EntityCardCtx.Provider value={cardCtxValue}>
+      <EntityCardHoverCtx.Provider value={isHovered}>
+        {contextMenu ? (
+          <ContextMenu
+            onOpenChange={(open) => {
+              if (open) {
+                press.cancel();
+                onContextMenuOpen?.();
+              }
+            }}
+          >
+            <ContextMenuTrigger className="h-full">
+              {article}
+            </ContextMenuTrigger>
+            {contextMenu}
+          </ContextMenu>
+        ) : (
+          article
+        )}
+      </EntityCardHoverCtx.Provider>
     </EntityCardCtx.Provider>
   );
 }
@@ -367,9 +420,11 @@ function resolutionLabel(width: number, height: number): string {
   return `${h}p`;
 }
 
-// Small translucent pill badge used for resolution/duration overlays
+// Small translucent pill badge used for resolution/duration overlays.
+// Uses a solid translucent scrim instead of backdrop-blur to avoid repeated
+// GPU backdrop readbacks over autoplaying card preview videos.
 const badgeCls =
-  "rounded bg-black/70 px-1.5 py-0.5 text-[0.65rem] font-semibold leading-none text-white shadow-sm backdrop-blur-[2px]";
+  "rounded bg-black/80 px-1.5 py-0.5 text-[0.65rem] font-semibold leading-none text-white shadow-sm";
 
 // ── FadeInImage ───────────────────────────────────────────────────────────────
 // Card preview thumbnails fade from opacity-0 to opacity-100 once the image
@@ -392,7 +447,17 @@ const badgeCls =
 // requests to the network at mount; the browser's per-origin connection
 // cap (~6) handles queueing, and the fade-in masks finish-time variance.
 
+const MAX_FADE_IN_CACHE = 2000;
 const fadeInLoadedSrcs = new Set<string>();
+
+function markFadeInLoaded(src: string) {
+  if (fadeInLoadedSrcs.has(src)) return;
+  fadeInLoadedSrcs.add(src);
+  if (fadeInLoadedSrcs.size > MAX_FADE_IN_CACHE) {
+    const oldest = fadeInLoadedSrcs.values().next().value;
+    if (oldest !== undefined) fadeInLoadedSrcs.delete(oldest);
+  }
+}
 
 function FadeInImage({
   className,
@@ -412,7 +477,7 @@ function FadeInImage({
       return;
     }
     if (ref.current?.complete && ref.current.naturalWidth > 0) {
-      if (src) fadeInLoadedSrcs.add(src);
+      if (src) markFadeInLoaded(src);
       setLoaded(true);
     } else {
       setLoaded(false);
@@ -431,7 +496,7 @@ function FadeInImage({
         className,
       )}
       onLoad={(e) => {
-        if (src) fadeInLoadedSrcs.add(src);
+        if (src) markFadeInLoaded(src);
         setLoaded(true);
         onLoad?.(e);
       }}
@@ -492,7 +557,6 @@ function EntityCardPreview({
   // The autoplay (idle === "video") path also needs the <video> element.
   const wantsVideoEl = idleMode === "video" || hoverVideoEnabled;
   const {
-    isHovered,
     isMobile,
     isTouch,
     isDetails,
@@ -501,12 +565,15 @@ function EntityCardPreview({
     onSelectedChanged,
     label,
   } = useContext(EntityCardCtx);
+  const isHovered = useContext(EntityCardHoverCtx);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoVisible, setVideoVisible] = useState(true);
 
-  // VTT sprite scrubber: hover-only UI, gated on pointer type — touch
-  // devices don't get hover, so don't bother fetching the sprite sheet.
+  // VTT sprite scrubber: fetch lazily only when hovered on non-wall desktop cards.
   const sprites = useSpriteInfo(
-    mediaActive && !isTouch ? (vtt ?? undefined) : undefined,
+    mediaActive && !isTouch && !isWall && isHovered
+      ? (vtt ?? undefined)
+      : undefined,
   );
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
 
@@ -520,21 +587,30 @@ function EntityCardPreview({
     if (!isHovered) setScrubIndex(null);
   }, [isHovered]);
 
+  // Observe preview video visibility via shared IntersectionObserver so
+  // offscreen overscan rows and wall cards pause decoding.
+  useEffect(() => {
+    if (!mediaActive || !wantsVideoEl || !video || isTouch) return;
+    const el = videoRef.current;
+    if (!el) return;
+    return observeCardVideoVisibility(el, setVideoVisible);
+  }, [mediaActive, wantsVideoEl, video, isTouch]);
+
   // Drive the video element's play/pause state. When the idle preview is
-  // already the video (autoplay mode) we keep it playing regardless of
-  // hover; otherwise we only play on hover. The element only mounts on
-  // non-touch devices (see the `!isTouch` guard at the render site), so
-  // this effect is a no-op when the ref is unset on touch.
+  // already the video (autoplay mode) we play only while visible in the
+  // viewport (and not actively scrubbing sprites); otherwise only on hover.
+  const scrubbingSprite = mediaActive && !!sprites && scrubIndex != null;
   useEffect(() => {
     if (!mediaActive) return;
     const el = videoRef.current;
     if (!el) return;
-    const shouldPlay = idleMode === "video" || isHovered;
+    const shouldPlay =
+      videoVisible && !scrubbingSprite && (idleMode === "video" || isHovered);
     if (shouldPlay) {
       el.play().catch(() => {});
     } else {
       el.pause();
-      el.currentTime = 0;
+      if (idleMode !== "video") el.currentTime = 0;
     }
     return () => {
       el.pause();
@@ -544,7 +620,7 @@ function EntityCardPreview({
         el.load();
       }
     };
-  }, [isHovered, idleMode, mediaActive]);
+  }, [isHovered, idleMode, mediaActive, videoVisible, scrubbingSprite]);
 
   const currentSprite =
     mediaActive && sprites && scrubIndex != null ? sprites[scrubIndex] : null;
@@ -657,8 +733,8 @@ function EntityCardPreview({
             loop
             playsInline
             disableRemotePlayback
-            preload={idleMode === "video" ? "auto" : "none"}
-            autoPlay={idleMode === "video"}
+            preload={idleMode === "video" && videoVisible ? "auto" : "none"}
+            autoPlay={idleMode === "video" && videoVisible}
           />
         )}
         {children}
@@ -768,7 +844,9 @@ function EntityCardPreview({
           className={cn(
             "absolute inset-0 h-full w-full transition-opacity duration-200",
             hasMismatch ? "object-contain" : mediaFitClass,
-            idleMode === "video" || isHovered ? "opacity-100" : "opacity-0",
+            !currentSprite && (idleMode === "video" || isHovered)
+              ? "opacity-100"
+              : "opacity-0",
           )}
           ref={videoRef}
           src={video}
@@ -777,8 +855,8 @@ function EntityCardPreview({
           loop
           playsInline
           disableRemotePlayback
-          preload={idleMode === "video" ? "auto" : "none"}
-          autoPlay={idleMode === "video"}
+          preload={idleMode === "video" && videoVisible ? "auto" : "none"}
+          autoPlay={idleMode === "video" && videoVisible}
         />
       )}
 
@@ -819,6 +897,8 @@ function EntityCardPreview({
           {mediaActive && studioImagePath && !isMobile && (
             <img
               draggable={false}
+              loading="lazy"
+              decoding="async"
               className="max-w-[2.5rem] rounded bg-black/60 object-contain px-0.5 py-0.5"
               style={{ height: "1.1rem" }}
               src={studioImagePath}
@@ -855,10 +935,15 @@ function EntityCardPreview({
     </div>
   );
 
-  // Wrap with HoverScrubber when VTT sprites are available (hover-only UI)
-  if (sprites && sprites.length > 0 && !isTouch) {
+  // Keep a stable wrapper whenever a VTT URL exists so resolving sprites on
+  // hover never swaps the root element type or remounts/aborts <video>.
+  if (vtt && !isTouch) {
     return (
-      <HoverScrubber count={sprites.length} onIndex={handleScrubIndex}>
+      <HoverScrubber
+        count={sprites?.length ?? 0}
+        enabled={!!(sprites && sprites.length > 0)}
+        onIndex={handleScrubIndex}
+      >
         {previewContent}
       </HoverScrubber>
     );
@@ -890,11 +975,11 @@ function EntityCardLayout({
       value={{
         id: "",
         label: "",
-        isHovered: false,
         isMobile,
         isTouch: true,
         isDetails,
         isWall: false,
+        isMeasuring: true,
       }}
     >
       <div className={cn("flex text-sm", isDetails ? "flex-row" : "flex-col")}>
@@ -932,9 +1017,8 @@ function useIsSingleCol(): boolean {
   return isDetails || (isMobile && mobileGridCols === 1);
 }
 
-/** Only hover-capable cards need tooltip roots and text measurements. Keeping
- * them out of touch cards avoids synchronous layout and a second card render
- * for every clipped title when Home or a list mounts. */
+/** Lazily measures truncation on hover/focus instead of creating per-card
+ * ResizeObservers, Tooltip primitives, and layout reflows on mount. */
 function CardTextTooltip({
   children,
   className,
@@ -942,17 +1026,38 @@ function CardTextTooltip({
   children: React.ReactNode;
   className: string;
 }) {
-  const [ref, truncated] = useIsTruncated<HTMLDivElement>();
+  const [truncated, setTruncated] = useState(false);
+  const attachRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const check = () => {
+      const next = el.scrollWidth > el.clientWidth + 0.5;
+      setTruncated((prev) => (prev === next ? prev : next));
+    };
+    el.addEventListener("pointerenter", check, { passive: true });
+    el.addEventListener("focusin", check, { passive: true });
+    return () => {
+      el.removeEventListener("pointerenter", check);
+      el.removeEventListener("focusin", check);
+    };
+  }, []);
+
+  if (!truncated) {
+    return (
+      <div ref={attachRef} className={className}>
+        {children}
+      </div>
+    );
+  }
+
   return (
     <Tooltip
-      disabled={!truncated}
       onOpenChange={(open, details) => {
         if (open && details.reason !== "trigger-hover") details.cancel();
       }}
     >
       <TooltipTrigger
         render={
-          <div ref={ref} className={className}>
+          <div ref={attachRef} className={className}>
             {children}
           </div>
         }
@@ -1007,21 +1112,31 @@ interface TagChip {
   name: string;
 }
 
+const chipCls =
+  "rounded-sm bg-secondary px-1.5 py-0.5 text-[0.65rem] leading-none text-secondary-foreground transition-colors hover:bg-secondary/80";
+
 function EntityCardTags({ tags }: { tags?: TagChip[] | null }) {
+  const { isMeasuring } = useContext(EntityCardCtx);
   if (!tags?.length) return null;
   return (
     <div className="mt-0.5 flex flex-wrap gap-1">
-      {tags.map((tag) => (
-        <Link
-          key={tag.id}
-          className="rounded-sm bg-secondary px-1.5 py-0.5 text-[0.65rem] leading-none text-secondary-foreground transition-colors hover:bg-secondary/80"
-          to="/tags/$tagId"
-          params={{ tagId: tag.id }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {tag.name}
-        </Link>
-      ))}
+      {tags.map((tag) =>
+        isMeasuring ? (
+          <span key={tag.id} className={chipCls}>
+            {tag.name}
+          </span>
+        ) : (
+          <Link
+            key={tag.id}
+            className={chipCls}
+            to="/tags/$tagId"
+            params={{ tagId: tag.id }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {tag.name}
+          </Link>
+        ),
+      )}
     </div>
   );
 }
@@ -1038,20 +1153,27 @@ function EntityCardPerformers({
 }: {
   performers?: PerformerChip[] | null;
 }) {
+  const { isMeasuring } = useContext(EntityCardCtx);
   if (!performers?.length) return null;
   return (
     <div className="mt-0.5 flex flex-wrap gap-1">
-      {performers.map((p) => (
-        <Link
-          key={p.id}
-          className="rounded-sm bg-secondary px-1.5 py-0.5 text-[0.65rem] leading-none text-secondary-foreground transition-colors hover:bg-secondary/80"
-          to="/performers/$performerId"
-          params={{ performerId: p.id }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {p.name}
-        </Link>
-      ))}
+      {performers.map((p) =>
+        isMeasuring ? (
+          <span key={p.id} className={chipCls}>
+            {p.name}
+          </span>
+        ) : (
+          <Link
+            key={p.id}
+            className={chipCls}
+            to="/performers/$performerId"
+            params={{ performerId: p.id }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {p.name}
+          </Link>
+        ),
+      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import type { IHasID } from "@/utils/data";
 import type { ListFilterModel } from "@/models/list-filter/filter";
 import { DisplayMode } from "@/models/list-filter/types";
 import type { View } from "./views";
-import { FilterBuilder } from "@/components/filters/filter-builder";
+import { DeferredFilterBuilder } from "@/components/filters/deferred-filter-builder";
 import {
   Empty,
   EmptyHeader,
@@ -33,7 +33,7 @@ import {
   type BulkApplyTarget,
 } from "./list-provider";
 import type { EntityListPageConfig } from "./entity-list-types";
-import { PhotoAlbumWall } from "./photo-album-wall";
+import { DeferredPhotoAlbumWall } from "./deferred-photo-album-wall";
 import { VirtualizedItemList } from "./virtualized-item-list";
 import { useListPageFilter } from "./use-list-page-filter";
 import { useListData } from "./use-list-data";
@@ -383,7 +383,7 @@ export function EntityListPage<
   });
 
   const sidebarContent = sidebarContentOverride ?? (
-    <FilterBuilder
+    <DeferredFilterBuilder
       mode={filterMode}
       view={view}
       filter={filter}
@@ -515,7 +515,7 @@ export function EntityListPage<
                 {/* data-selecting drives checkbox/overlay visibility via CSS — no card re-renders needed */}
                 <div data-selecting={listSelect.selecting || undefined}>
                   {filter.displayMode === DisplayMode.Wall ? (
-                    <PhotoAlbumWall<TItem>
+                    <DeferredPhotoAlbumWall<TItem>
                       items={items}
                       isLoading={isLoading}
                       zoomIndex={filter.zoomIndex}

@@ -144,19 +144,23 @@ export function useStudioContextMenu({
 
   const dialogs = (
     <>
-      <DeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        entityName={studio.name}
-        onConfirm={handleConfirmedDelete}
-      />
-      <AutoTagDialog
-        open={autoTagOpen}
-        onOpenChange={setAutoTagOpen}
-        entityType="studio"
-        ids={[studio.id]}
-        entityName={studio.name}
-      />
+      {deleteOpen && (
+        <DeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          entityName={studio.name}
+          onConfirm={handleConfirmedDelete}
+        />
+      )}
+      {autoTagOpen && (
+        <AutoTagDialog
+          open={autoTagOpen}
+          onOpenChange={setAutoTagOpen}
+          entityType="studio"
+          ids={[studio.id]}
+          entityName={studio.name}
+        />
+      )}
     </>
   );
 

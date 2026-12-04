@@ -96,16 +96,14 @@ export function useGalleryContextMenu({
     </EntityContextMenuContent>
   );
 
-  const dialogs = (
-    <>
-      <GalleryDeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        entityName={galleryLabel(gallery)}
-        ids={[gallery.id]}
-      />
-    </>
-  );
+  const dialogs = deleteOpen ? (
+    <GalleryDeleteDialog
+      open={deleteOpen}
+      onOpenChange={setDeleteOpen}
+      entityName={galleryLabel(gallery)}
+      ids={[gallery.id]}
+    />
+  ) : null;
 
   return { menuContent, dialogs, onContextMenuOpen };
 }

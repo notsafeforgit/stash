@@ -142,19 +142,23 @@ export function useTagContextMenu({
 
   const dialogs = (
     <>
-      <DeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        entityName={tag.name}
-        onConfirm={handleConfirmedDelete}
-      />
-      <AutoTagDialog
-        open={autoTagOpen}
-        onOpenChange={setAutoTagOpen}
-        entityType="tag"
-        ids={[tag.id]}
-        entityName={tag.name}
-      />
+      {deleteOpen && (
+        <DeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          entityName={tag.name}
+          onConfirm={handleConfirmedDelete}
+        />
+      )}
+      {autoTagOpen && (
+        <AutoTagDialog
+          open={autoTagOpen}
+          onOpenChange={setAutoTagOpen}
+          entityType="tag"
+          ids={[tag.id]}
+          entityName={tag.name}
+        />
+      )}
     </>
   );
 

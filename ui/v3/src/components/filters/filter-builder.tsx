@@ -118,7 +118,7 @@ const LockedConditions: React.FC<{ lockedRoot: FilterASTGroupNode }> = ({
 
 // ── FilterBuilder ──────────────────────────────────────────────────────────────
 
-export const FilterBuilder: React.FC<{
+export interface FilterBuilderProps {
   mode: FilterMode;
   filter: ListFilterModel;
   setFilter: (filter: ListFilterModel) => void;
@@ -135,7 +135,9 @@ export const FilterBuilder: React.FC<{
   lockedRoot?: FilterASTGroupNode;
   /** When provided, shows controls to set/clear the default filter for this view. */
   view?: View;
-}> = ({
+}
+
+export const FilterBuilder: React.FC<FilterBuilderProps> = ({
   mode,
   filter,
   setFilter,

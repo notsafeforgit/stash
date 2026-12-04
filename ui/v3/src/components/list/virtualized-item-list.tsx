@@ -209,21 +209,29 @@ export function VirtualizedItemList<TItem extends IHasID>({
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!isActive || !el) return;
-    const sync = () => {
-      const w = el.getBoundingClientRect().width;
-      if (w > 0) setContainerWidth(w);
+    let rafId: number | undefined;
+    const syncNow = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setContainerWidth((prev) => (prev === w ? prev : w));
       if (scrollEl && el.getClientRects().length) {
-        setScrollMargin(
+        const nextMargin =
           el.getBoundingClientRect().top -
-            scrollEl.getBoundingClientRect().top +
-            scrollEl.scrollTop -
-            scrollEl.clientTop +
-            pad,
-        );
+          scrollEl.getBoundingClientRect().top +
+          scrollEl.scrollTop -
+          scrollEl.clientTop +
+          pad;
+        setScrollMargin((prev) => (prev === nextMargin ? prev : nextMargin));
       }
     };
-    sync();
-    const ro = new ResizeObserver(sync);
+    const scheduleSync = () => {
+      if (rafId !== undefined) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = undefined;
+        syncNow();
+      });
+    };
+    syncNow();
+    const ro = new ResizeObserver(scheduleSync);
     // The list can follow a tall, asynchronously sized profile header. Watch
     // its containing blocks as well as its width so the offset stays current.
     let ancestor: HTMLElement | null = el;
@@ -232,7 +240,10 @@ export function VirtualizedItemList<TItem extends IHasID>({
       if (ancestor === scrollEl) break;
       ancestor = ancestor.parentElement;
     }
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+    };
   }, [isActive, scrollEl, pad]);
 
   const isDetails = displayMode === DisplayMode.Details;
@@ -287,15 +298,17 @@ export function VirtualizedItemList<TItem extends IHasID>({
     identity: typeof layoutIdentity;
     rows: number[];
   }>();
-  // Keep interactive cards mounted while metadata, fonts or a renderer change
-  // on the same page. Remeasuring must not cancel an in-progress long press.
+  // Keep interactive cards mounted while metadata, fonts, or container width
+  // change on the same page. Remeasuring must not unmount media or cancel an
+  // in-progress long press.
   const previousLayout = measuredLayout?.identity;
-  const samePage =
-    previousLayout &&
+  const sameItems =
+    !!previousLayout &&
     previousLayout.measurementKey === measurementKey &&
-    previousLayout.containerWidth === containerWidth &&
     previousLayout.items.length === items.length &&
     previousLayout.items.every((item, index) => item.id === items[index]?.id);
+  const samePage =
+    sameItems && previousLayout.containerWidth === containerWidth;
   const rowSizes = samePage ? measuredLayout?.rows : undefined;
   const measuring =
     isActive &&
@@ -354,20 +367,17 @@ export function VirtualizedItemList<TItem extends IHasID>({
     ],
   );
 
-  // An indexed row from another page or width is not a measurement of this
-  // row. Height changes on the same page keep the card's React identity.
+  // Key rows by page/lanes/item slice — omit containerWidth so resizing or
+  // toggling the filter sidebar updates geometry without unmounting/remounting
+  // every visible card and aborting active media loads.
   const getRowKey = useCallback(
     (index: number) =>
       isLoading && measurements?.rows[index]
         ? measurements.rows[index].key
-        : JSON.stringify([
-            index,
-            measurementKey,
-            containerWidth,
-            lanes,
-            itemIds.slice(index * lanes, (index + 1) * lanes),
-          ]),
-    [isLoading, measurements, measurementKey, containerWidth, lanes, itemIds],
+        : `${index}|${measurementKey}|${lanes}|${itemIds
+            .slice(index * lanes, (index + 1) * lanes)
+            .join(",")}`,
+    [isLoading, measurements, measurementKey, lanes, itemIds],
   );
 
   const virtualizer = useVirtualizer<HTMLElement, HTMLDivElement>({
@@ -409,23 +419,43 @@ export function VirtualizedItemList<TItem extends IHasID>({
 
   // The route can stay mounted when its URL or layout changes. Seed those
   // rows from the matching snapshot too, and discard incompatible geometry.
-  const layoutKey = JSON.stringify([
-    measurementKey,
-    containerWidth,
-    !!measurements,
-    rowSizes,
-  ]);
-  const previousLayoutKey = useRef(layoutKey);
+  const layoutRevision = useRef<{
+    measurementKey: string;
+    containerWidth: number;
+    hasMeasurements: boolean;
+    rowSizes: number[] | undefined;
+  } | null>(null);
   useLayoutEffect(() => {
-    if (!isActive || previousLayoutKey.current === layoutKey) return;
-    previousLayoutKey.current = layoutKey;
+    const prev = layoutRevision.current;
+    if (
+      !isActive ||
+      (prev &&
+        prev.measurementKey === measurementKey &&
+        prev.containerWidth === containerWidth &&
+        prev.hasMeasurements === !!measurements &&
+        prev.rowSizes === rowSizes)
+    )
+      return;
+    layoutRevision.current = {
+      measurementKey,
+      containerWidth,
+      hasMeasurements: !!measurements,
+      rowSizes,
+    };
     virtualizer.measure();
     containerRef.current
       ?.querySelectorAll<HTMLDivElement>("[data-index]")
       .forEach((row) => {
         virtualizer.measureElement(row);
       });
-  }, [isActive, layoutKey, virtualizer]);
+  }, [
+    isActive,
+    measurementKey,
+    containerWidth,
+    measurements,
+    rowSizes,
+    virtualizer,
+  ]);
 
   useLayoutEffect(() => {
     if (
@@ -442,7 +472,17 @@ export function VirtualizedItemList<TItem extends IHasID>({
       itemIds,
       rows: virtualizer.measurementsCache.slice(),
     });
-  });
+  }, [
+    isActive,
+    scrollContext,
+    isLoading,
+    measuring,
+    preserveScrollDuringRefill,
+    containerWidth,
+    measurementKey,
+    itemIds,
+    virtualizer,
+  ]);
 
   // A width change invalidates row estimates before the new layout is
   // measured. Retain the last full height until then so shorter estimates
@@ -451,8 +491,10 @@ export function VirtualizedItemList<TItem extends IHasID>({
   const totalSize = spacerRows
     ? spacerRows.reduce((height, row) => height + row, 0)
     : virtualizer.getTotalSize();
+  // Keep visible cards mounted during same-page width remeasurement instead of
+  // unmounting the entire grid on sidebar toggles / window resizes.
   const virtualRows =
-    measuring && !rowSizes ? [] : virtualizer.getVirtualItems();
+    measuring && !rowSizes && !sameItems ? [] : virtualizer.getVirtualItems();
   const rowStyle: React.CSSProperties = {
     paddingBottom: gap,
     display: isDetails ? "flex" : "grid",

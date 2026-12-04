@@ -1257,53 +1257,61 @@ function SceneDuplicateCheckerPage() {
         </div>
       </div>
 
-      <SceneLightbox
-        open={lightbox !== null}
-        onClose={() => setLightbox(null)}
-        slides={lightbox?.slides ?? []}
-        index={lightbox?.index ?? 0}
-      />
+      {lightbox !== null && (
+        <SceneLightbox
+          open
+          onClose={() => setLightbox(null)}
+          slides={lightbox.slides}
+          index={lightbox.index}
+        />
+      )}
 
-      <SceneBulkEditSheet
-        open={bulkEditOpen}
-        onOpenChange={setBulkEditOpen}
-        items={selectedScenes}
-        onSaved={() => {
-          setCheckedScenes({});
-          void refetchDuplicateResults();
-        }}
-      />
+      {bulkEditOpen && (
+        <SceneBulkEditSheet
+          open={bulkEditOpen}
+          onOpenChange={setBulkEditOpen}
+          items={selectedScenes}
+          onSaved={() => {
+            setCheckedScenes({});
+            void refetchDuplicateResults();
+          }}
+        />
+      )}
 
-      <SceneMergeDialog
-        open={mergeGroup !== null}
-        onOpenChange={(open) => {
-          if (!open) setMergeGroup(null);
-        }}
-        sources={mergeGroup ?? []}
-      />
+      {mergeGroup !== null && (
+        <SceneMergeDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setMergeGroup(null);
+          }}
+          sources={mergeGroup}
+        />
+      )}
 
-      <DeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteDialogOpen}
-        entityCountLabel={intl.formatMessage(
-          {
-            id: "dialogs.delete_scenes_count",
-            defaultMessage: "{count, plural, one {# scene} other {# scenes}}",
-          },
-          { count: deleteDialogScenes.length },
-        )}
-        showFileOptions
-        details={<DeleteFilesList paths={selectedPaths} />}
-        detailsLabel={intl.formatMessage(
-          {
-            id: "dialogs.delete_show_files_count",
-            defaultMessage:
-              "Show {count, plural, one {# file} other {# files}}",
-          },
-          { count: selectedPaths.length },
-        )}
-        onConfirm={handleDelete}
-      />
+      {deleteOpen && (
+        <DeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteDialogOpen}
+          entityCountLabel={intl.formatMessage(
+            {
+              id: "dialogs.delete_scenes_count",
+              defaultMessage: "{count, plural, one {# scene} other {# scenes}}",
+            },
+            { count: deleteDialogScenes.length },
+          )}
+          showFileOptions
+          details={<DeleteFilesList paths={selectedPaths} />}
+          detailsLabel={intl.formatMessage(
+            {
+              id: "dialogs.delete_show_files_count",
+              defaultMessage:
+                "Show {count, plural, one {# file} other {# files}}",
+            },
+            { count: selectedPaths.length },
+          )}
+          onConfirm={handleDelete}
+        />
+      )}
     </div>
   );
 }
@@ -1510,6 +1518,10 @@ function DuplicateTable({
               return (
                 <TableRow
                   key={scene.id}
+                  style={{
+                    contentVisibility: "auto",
+                    containIntrinsicSize: "auto 88px",
+                  }}
                   className={cn(
                     groupDivider && "border-t-4",
                     groupDivider &&
@@ -1551,6 +1563,9 @@ function DuplicateTable({
                     >
                       <PreviewImage
                         preview={scene.preview_image}
+                        thumbnail
+                        loading="lazy"
+                        decoding="async"
                         src={scene.paths.screenshot ?? ""}
                         alt=""
                         className={cn(

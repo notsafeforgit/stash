@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import type { FilterMode } from "@/core/generated-graphql";
-import { ListFilterModel } from "@/models/list-filter/filter";
+import type { ListFilterModel } from "@/models/list-filter/filter";
+import { getFilterOptions } from "@/models/list-filter/factory";
 import type { DisplayMode } from "@/models/list-filter/types";
 import type { CardAspect } from "./card-aspect-context";
 import type { View } from "./views";
@@ -147,10 +148,9 @@ export function useListPageFilter({
   // performer-scenes vs tag-scenes …) so each context can keep its own
   // layout. Falls back to `filterMode` when no view is supplied.
   const prefScope = view ?? filterMode;
-  const emptyFilterForOptions = new ListFilterModel(filterMode);
   const [displayModePref, setDisplayModePref] = useDisplayModePref(
     prefScope,
-    emptyFilterForOptions.options.displayModeOptions,
+    getFilterOptions(filterMode).displayModeOptions,
   );
 
   const [zoomPref, setZoomPref] = useZoomPref(prefScope);

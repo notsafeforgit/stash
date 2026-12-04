@@ -160,33 +160,39 @@ export function usePerformerContextMenu({
 
   const dialogs = (
     <>
-      <DeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        entityName={displayName}
-        onConfirm={handleConfirmedDelete}
-      />
-      <AutoTagDialog
-        open={autoTagOpen}
-        onOpenChange={setAutoTagOpen}
-        entityType="performer"
-        ids={[performer.id]}
-        entityName={displayName}
-      />
-      <PerformerMergeDialog
-        open={mergeOpen}
-        onOpenChange={setMergeOpen}
-        sources={[
-          {
-            id: performer.id,
-            name: performer.name,
-            disambiguation: performer.disambiguation,
-            image_path: performer.image_path,
-            birthdate: performer.birthdate,
-            death_date: performer.death_date,
-          },
-        ]}
-      />
+      {deleteOpen && (
+        <DeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          entityName={displayName}
+          onConfirm={handleConfirmedDelete}
+        />
+      )}
+      {autoTagOpen && (
+        <AutoTagDialog
+          open={autoTagOpen}
+          onOpenChange={setAutoTagOpen}
+          entityType="performer"
+          ids={[performer.id]}
+          entityName={displayName}
+        />
+      )}
+      {mergeOpen && (
+        <PerformerMergeDialog
+          open={mergeOpen}
+          onOpenChange={setMergeOpen}
+          sources={[
+            {
+              id: performer.id,
+              name: performer.name,
+              disambiguation: performer.disambiguation,
+              image_path: performer.image_path,
+              birthdate: performer.birthdate,
+              death_date: performer.death_date,
+            },
+          ]}
+        />
+      )}
     </>
   );
 

@@ -5,38 +5,64 @@ import { cn } from "src/lib/utils";
 interface HoverScrubberProps {
   count: number;
   onIndex: (index: number) => void;
+  enabled?: boolean;
   className?: string;
   children?: React.ReactNode;
 }
 
 /**
  * Maps pointer X position over a container to a discrete index in [0, count).
- * Invokes onIndex on each mousemove. Renders a thin vertical indicator line
- * that tracks the cursor. Desktop-only — only relevant under `@media (hover: hover)`.
+ * Invokes onIndex only when the discrete index changes. Renders a thin vertical
+ * indicator line driven via GPU-composited transform. Desktop-only.
  */
 export const HoverScrubber: React.FC<HoverScrubberProps> = ({
   count,
   onIndex,
+  enabled = true,
   className,
   children,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const indicatorRef = useRef<HTMLDivElement>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+  const lastIndexRef = useRef<number | null>(null);
+
+  const handleMouseEnter = useCallback(() => {
+    if (!enabled || !containerRef.current) return;
+    rectRef.current = containerRef.current.getBoundingClientRect();
+    lastIndexRef.current = null;
+  }, [enabled]);
+
+  const handleMouseLeave = useCallback(() => {
+    rectRef.current = null;
+    lastIndexRef.current = null;
+  }, []);
 
   const handleMouseMove = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!containerRef.current || count <= 0) return;
-      const { left, width } = containerRef.current.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (e.clientX - left) / width));
+      if (!enabled || !containerRef.current || count <= 0) return;
+      let rect = rectRef.current;
+      if (!rect || rect.width <= 0) {
+        rect = containerRef.current.getBoundingClientRect();
+        rectRef.current = rect;
+      }
+      if (rect.width <= 0) return;
+      const ratio = Math.max(
+        0,
+        Math.min(1, (e.clientX - rect.left) / rect.width),
+      );
       const index = Math.min(count - 1, Math.floor(ratio * count));
 
       if (indicatorRef.current) {
-        indicatorRef.current.style.left = `${ratio * 100}%`;
+        indicatorRef.current.style.transform = `translateX(${ratio * rect.width}px)`;
       }
 
-      onIndex(index);
+      if (lastIndexRef.current !== index) {
+        lastIndexRef.current = index;
+        onIndex(index);
+      }
     },
-    [count, onIndex],
+    [enabled, count, onIndex],
   );
 
   return (
@@ -44,15 +70,19 @@ export const HoverScrubber: React.FC<HoverScrubberProps> = ({
     <div
       ref={containerRef}
       className={cn("relative", className)}
-      onMouseMove={handleMouseMove}
+      onMouseEnter={enabled ? handleMouseEnter : undefined}
+      onMouseLeave={enabled ? handleMouseLeave : undefined}
+      onMouseMove={enabled ? handleMouseMove : undefined}
     >
       {children}
       {/* Thin vertical scrub-position indicator */}
-      <div
-        ref={indicatorRef}
-        className="pointer-events-none absolute inset-y-0 w-px -translate-x-1/2 bg-white/70 shadow"
-        style={{ left: "0%" }}
-      />
+      {enabled && count > 0 && (
+        <div
+          ref={indicatorRef}
+          className="pointer-events-none absolute inset-y-0 left-0 w-px bg-white/70 shadow will-change-transform"
+          style={{ transform: "translateX(0px)" }}
+        />
+      )}
     </div>
   );
 };

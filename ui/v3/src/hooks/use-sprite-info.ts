@@ -8,8 +8,44 @@ export interface SpriteInfo {
   h: number;
 }
 
+const MAX_SPRITE_CACHE = 300;
+const spriteCache = new Map<string, SpriteInfo[] | null>();
+const inflightSprites = new Map<string, Promise<SpriteInfo[] | null>>();
+
+function cacheSprites(url: string, value: SpriteInfo[] | null) {
+  if (spriteCache.has(url)) spriteCache.delete(url);
+  spriteCache.set(url, value);
+  if (spriteCache.size > MAX_SPRITE_CACHE) {
+    const oldest = spriteCache.keys().next().value;
+    if (oldest !== undefined) spriteCache.delete(oldest);
+  }
+}
+
+function loadSprites(vttUrl: string): Promise<SpriteInfo[] | null> {
+  const inflight = inflightSprites.get(vttUrl);
+  if (inflight) return inflight;
+  const promise = fetch(vttUrl)
+    .then((res) => {
+      if (!res.ok) throw new Error(`VTT fetch failed: ${res.status}`);
+      return res.text();
+    })
+    .then((text) => {
+      const parsed = parseVTT(text, vttUrl);
+      const result = parsed.length > 0 ? parsed : null;
+      cacheSprites(vttUrl, result);
+      return result;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inflightSprites.delete(vttUrl);
+    });
+  inflightSprites.set(vttUrl, promise);
+  return promise;
+}
+
 /**
- * Fetches and parses a WebVTT sprite sheet file.
+ * Fetches and parses a WebVTT sprite sheet file with bounded LRU caching and
+ * in-flight request deduplication.
  * Returns an array of SpriteInfo entries, one per cue.
  * Uses native fetch + manual VTT parsing — no videojs-vtt.js needed.
  *
@@ -17,7 +53,11 @@ export interface SpriteInfo {
  *   https://example.com/sprite.jpg#xywh=0,0,160,90
  */
 export function useSpriteInfo(vttUrl: string | undefined): SpriteInfo[] | null {
-  const [sprites, setSprites] = useState<SpriteInfo[] | null>(null);
+  const [sprites, setSprites] = useState<SpriteInfo[] | null>(() =>
+    vttUrl && spriteCache.has(vttUrl)
+      ? (spriteCache.get(vttUrl) ?? null)
+      : null,
+  );
 
   useEffect(() => {
     if (!vttUrl) {
@@ -25,21 +65,18 @@ export function useSpriteInfo(vttUrl: string | undefined): SpriteInfo[] | null {
       return;
     }
 
-    let cancelled = false;
+    if (spriteCache.has(vttUrl)) {
+      const cached = spriteCache.get(vttUrl) ?? null;
+      // Touch entry for LRU ordering.
+      cacheSprites(vttUrl, cached);
+      setSprites(cached);
+      return;
+    }
 
-    fetch(vttUrl)
-      .then((res) => {
-        if (!res.ok) throw new Error(`VTT fetch failed: ${res.status}`);
-        return res.text();
-      })
-      .then((text) => {
-        if (cancelled) return;
-        const parsed = parseVTT(text, vttUrl);
-        setSprites(parsed.length > 0 ? parsed : null);
-      })
-      .catch(() => {
-        if (!cancelled) setSprites(null);
-      });
+    let cancelled = false;
+    void loadSprites(vttUrl).then((result) => {
+      if (!cancelled) setSprites(result);
+    });
 
     return () => {
       cancelled = true;

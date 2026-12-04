@@ -207,35 +207,39 @@ export function useImageContextMenu({
 
   const dialogs = (
     <>
-      <DeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        entityName={imageTitle(image as Parameters<typeof imageTitle>[0])}
-        showFileOptions
-        deleteFileLabel={intl.formatMessage({
-          id: "dialogs.delete_file",
-          defaultMessage: "Delete file",
-        })}
-        details={
-          image.visual_files.length > 0 ? (
-            <DeleteFilesList paths={image.visual_files.map((f) => f.path)} />
-          ) : undefined
-        }
-        detailsLabel={intl.formatMessage(
-          {
-            id: "dialogs.delete_show_files_count",
-            defaultMessage:
-              "Show {count, plural, one {# file} other {# files}}",
-          },
-          { count: image.visual_files.length },
-        )}
-        onConfirm={handleConfirmedDelete}
-      />
-      <ImageGenerateDialog
-        open={generateOpen}
-        onOpenChange={setGenerateOpen}
-        imageIds={[image.id]}
-      />
+      {deleteOpen && (
+        <DeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          entityName={imageTitle(image as Parameters<typeof imageTitle>[0])}
+          showFileOptions
+          deleteFileLabel={intl.formatMessage({
+            id: "dialogs.delete_file",
+            defaultMessage: "Delete file",
+          })}
+          details={
+            image.visual_files.length > 0 ? (
+              <DeleteFilesList paths={image.visual_files.map((f) => f.path)} />
+            ) : undefined
+          }
+          detailsLabel={intl.formatMessage(
+            {
+              id: "dialogs.delete_show_files_count",
+              defaultMessage:
+                "Show {count, plural, one {# file} other {# files}}",
+            },
+            { count: image.visual_files.length },
+          )}
+          onConfirm={handleConfirmedDelete}
+        />
+      )}
+      {generateOpen && (
+        <ImageGenerateDialog
+          open={generateOpen}
+          onOpenChange={setGenerateOpen}
+          imageIds={[image.id]}
+        />
+      )}
     </>
   );
 

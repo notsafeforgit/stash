@@ -233,6 +233,10 @@ export const EntityList: React.FC<EntityListProps> = ({
     () => ({ element: scrollEl, restorationId, restorationKey, initialOffset }),
     [scrollEl, restorationId, restorationKey, initialOffset],
   );
+  const sidebarStateValue = useMemo(
+    () => ({ sectionOpen, setSectionOpen }),
+    [sectionOpen, setSectionOpen],
+  );
 
   return (
     <TableToolbarSlotProvider>
@@ -275,16 +279,11 @@ export const EntityList: React.FC<EntityListProps> = ({
           </BottomSheet>
         )}
 
-        <SidebarStateContext.Provider value={{ sectionOpen, setSectionOpen }}>
+        <SidebarStateContext.Provider value={sidebarStateValue}>
           <div className="flex flex-auto min-h-0">
             {/* ── Desktop filter sidebar ── */}
-            {!isMobileSidebar && (
-              <aside
-                className={cn(
-                  "filter-sidebar-panel shrink-0 border-r border-border flex flex-col h-full overflow-y-auto overflow-x-hidden transition-[width] duration-200 ease-in-out",
-                  showSidebar ? "w-[320px]" : "w-0",
-                )}
-              >
+            {!isMobileSidebar && showSidebar && (
+              <aside className="filter-sidebar-panel shrink-0 w-[320px] border-r border-border flex flex-col h-full overflow-y-auto overflow-x-hidden">
                 <div className="w-[320px]">{sidebarContent}</div>
               </aside>
             )}
@@ -296,7 +295,7 @@ export const EntityList: React.FC<EntityListProps> = ({
                 container, but `sticky top-0` is defensive in case any parent
                 ever scrolls instead of the inner area. */}
               {!isMobileSidebar && (
-                <div className="sticky top-0 z-10 border-b border-border bg-background/90 backdrop-blur px-3 py-1.5 shrink-0">
+                <div className="sticky top-0 z-10 border-b border-border bg-background px-3 py-1.5 shrink-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     {/* Filter toggle button */}
                     <Button

@@ -1,9 +1,12 @@
 import type React from "react";
-import { useMemo, useCallback } from "react";
+import { useMemo, useCallback, useContext } from "react";
 import { RowsPhotoAlbum, type Photo } from "react-photo-album";
 import "react-photo-album/rows.css";
 import type { IHasID } from "@/utils/data";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DeferredMount } from "@/components/shared/deferred-mount";
+import { useCommittedRef } from "@/hooks/use-committed-ref";
+import { ListScrollContext } from "./list-scroll-context";
 
 // Target row heights for wall mode by zoom index (0 = largest/tallest, 4 = smallest/shortest).
 const WALL_TARGET_ROW_HEIGHTS = [500, 400, 300, 200, 150] as const;
@@ -43,7 +46,7 @@ function SkeletonWallCard({
   );
 }
 
-interface PhotoAlbumWallProps<TItem extends IHasID> {
+export interface PhotoAlbumWallProps<TItem extends IHasID> {
   items: TItem[];
   isLoading: boolean;
   zoomIndex: number;
@@ -99,6 +102,11 @@ export function PhotoAlbumWall<TItem extends IHasID>({
     });
   }, [isLoading, items, getWallDimensions, itemsPerPage]);
 
+  const scrollContext = useContext(ListScrollContext);
+  const scrollRootRef = useCommittedRef<Element | null>(
+    scrollContext?.element ?? null,
+  );
+
   const targetRowHeight =
     WALL_TARGET_ROW_HEIGHTS[Math.max(0, Math.min(4, zoomIndex))];
 
@@ -118,17 +126,34 @@ export function PhotoAlbumWall<TItem extends IHasID>({
       const isSelected = selectedIds.has(item.id);
 
       return (
-        <div key={photo.id} style={{ width, height, touchAction: "pan-y" }}>
-          <WallCardContent
-            item={item}
-            items={items}
-            index={photo.itemIndex}
-            isMobile={isMobile}
-            selected={isSelected}
-            onSelectChange={onSelectChange}
-            onCardPreviewClick={onCardPreviewClick}
-            renderCard={renderCard}
-          />
+        <div
+          key={photo.id}
+          style={{
+            width,
+            height,
+            touchAction: "pan-y",
+            contentVisibility: "auto",
+            containIntrinsicSize: `${Math.round(width)}px ${Math.round(height)}px`,
+          }}
+        >
+          <DeferredMount
+            className="size-full"
+            scrollRoot={scrollRootRef}
+            rootMargin="300px 0px"
+            releaseDistantMedia
+            fallback={<SkeletonWallCard width={width} height={height} />}
+          >
+            <WallCardContent
+              item={item}
+              items={items}
+              index={photo.itemIndex}
+              isMobile={isMobile}
+              selected={isSelected}
+              onSelectChange={onSelectChange}
+              onCardPreviewClick={onCardPreviewClick}
+              renderCard={renderCard}
+            />
+          </DeferredMount>
         </div>
       );
     },

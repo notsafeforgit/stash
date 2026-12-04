@@ -456,7 +456,7 @@ function ImageDuplicateCheckerPage() {
     },
   });
 
-  const [destroyImage] = useMutation(GQL.ImageDestroyDocument);
+  const [destroyImages] = useMutation(GQL.ImagesDestroyDocument);
 
   const allGroups = useMemo(() => {
     const groups = duplicateGroups ?? [];
@@ -579,17 +579,13 @@ function ImageDuplicateCheckerPage() {
       deleteTargetImages.length > 0 ? deleteTargetImages : selectedImages;
 
     try {
-      await Promise.all(
-        imagesToDelete.map((image) =>
-          destroyImage({
-            variables: {
-              id: image.id,
-              delete_file: options.deleteFile,
-              delete_generated: options.deleteGenerated,
-            },
-          }),
-        ),
-      );
+      await destroyImages({
+        variables: {
+          ids: imagesToDelete.map((image) => image.id),
+          delete_file: options.deleteFile,
+          delete_generated: options.deleteGenerated,
+        },
+      });
       setCheckedImages({});
       await refetchDuplicateResults();
       toast.success(
@@ -986,45 +982,51 @@ function ImageDuplicateCheckerPage() {
         </div>
       </div>
 
-      <Lightbox
-        open={lightbox !== null}
-        onClose={() => setLightbox(null)}
-        slides={lightbox?.slides ?? []}
-        index={lightbox?.index ?? 0}
-      />
+      {lightbox !== null && (
+        <Lightbox
+          open
+          onClose={() => setLightbox(null)}
+          slides={lightbox.slides}
+          index={lightbox.index}
+        />
+      )}
 
-      <ImageBulkEditSheet
-        open={bulkEditOpen}
-        onOpenChange={setBulkEditOpen}
-        items={selectedImages}
-        onSaved={() => {
-          setCheckedImages({});
-          void refetchDuplicateResults();
-        }}
-      />
+      {bulkEditOpen && (
+        <ImageBulkEditSheet
+          open={bulkEditOpen}
+          onOpenChange={setBulkEditOpen}
+          items={selectedImages}
+          onSaved={() => {
+            setCheckedImages({});
+            void refetchDuplicateResults();
+          }}
+        />
+      )}
 
-      <DeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteDialogOpen}
-        entityCountLabel={intl.formatMessage(
-          {
-            id: "dialogs.delete_images_count",
-            defaultMessage: "{count, plural, one {# image} other {# images}}",
-          },
-          { count: deleteDialogImages.length },
-        )}
-        showFileOptions
-        details={<DeleteFilesList paths={selectedPaths} />}
-        detailsLabel={intl.formatMessage(
-          {
-            id: "dialogs.delete_show_files_count",
-            defaultMessage:
-              "Show {count, plural, one {# file} other {# files}}",
-          },
-          { count: selectedPaths.length },
-        )}
-        onConfirm={handleDelete}
-      />
+      {deleteOpen && (
+        <DeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteDialogOpen}
+          entityCountLabel={intl.formatMessage(
+            {
+              id: "dialogs.delete_images_count",
+              defaultMessage: "{count, plural, one {# image} other {# images}}",
+            },
+            { count: deleteDialogImages.length },
+          )}
+          showFileOptions
+          details={<DeleteFilesList paths={selectedPaths} />}
+          detailsLabel={intl.formatMessage(
+            {
+              id: "dialogs.delete_show_files_count",
+              defaultMessage:
+                "Show {count, plural, one {# file} other {# files}}",
+            },
+            { count: selectedPaths.length },
+          )}
+          onConfirm={handleDelete}
+        />
+      )}
     </div>
   );
 }
@@ -1182,6 +1184,10 @@ function DuplicateTable({
               return (
                 <TableRow
                   key={image.id}
+                  style={{
+                    contentVisibility: "auto",
+                    containIntrinsicSize: "auto 112px",
+                  }}
                   className={cn(
                     groupDivider && "border-t-4",
                     groupDivider &&
@@ -1223,6 +1229,9 @@ function DuplicateTable({
                     >
                       <PreviewImage
                         preview={image.preview_image}
+                        thumbnail
+                        loading="lazy"
+                        decoding="async"
                         src={image.paths.thumbnail ?? ""}
                         alt=""
                         className={cn(

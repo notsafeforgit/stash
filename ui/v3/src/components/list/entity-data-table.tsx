@@ -1,4 +1,5 @@
-import React, { useContext, useMemo, useState } from "react";
+import type React from "react";
+import { memo, useContext, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useIntl } from "react-intl";
 import { ListScrollContext } from "./list-scroll-context";
@@ -339,6 +340,19 @@ export function EntityDataTable<TItem extends IHasID>({
         .filter(([, v]) => v)
         .map(([k]) => k),
     );
+    // Avoid O(N²) per-row Map cloning on Select All / Select None.
+    if (nextIds.size === 0) {
+      listSelect.onSelectNone();
+      return;
+    }
+    if (
+      items.length > 0 &&
+      nextIds.size === items.length &&
+      items.every((item) => nextIds.has(item.id))
+    ) {
+      listSelect.onSelectAll();
+      return;
+    }
     const prevIds = new Set(
       Object.entries(rowSelection)
         .filter(([, v]) => v)
@@ -440,6 +454,11 @@ export function EntityDataTable<TItem extends IHasID>({
     onColumnOrderChange,
     getRowId: (row) => row.id,
   });
+
+  const columnLayoutKey = table
+    .getVisibleFlatColumns()
+    .map((col) => col.id)
+    .join(",");
 
   const isEmpty = !isPending && table.getRowModel().rows.length === 0;
   const isSkeletonState = isPending && table.getRowModel().rows.length === 0;
@@ -558,72 +577,78 @@ export function EntityDataTable<TItem extends IHasID>({
                     ))}
                   </TableRow>
                 ))
-              : table.getRowModel().rows.map((row) => {
-                  const isSelected = row.getIsSelected();
-                  // In select mode, clicks on blank row chrome toggle that
-                  // row (matches the card view's tap-to-select). Skip the
-                  // handler for controls and copyable values so navigation,
-                  // menus, and selecting a file path work independently.
-                  const onRowClick = listSelect.selecting
-                    ? (e: React.MouseEvent<HTMLTableRowElement>) => {
-                        const target = e.target as HTMLElement;
-                        if (
-                          target.closest(
-                            'a, button, input, label, [role="button"], [role="menuitem"], [data-selectable-text], code, pre',
-                          )
-                        ) {
-                          return;
-                        }
-                        listSelect.onSelectChange(
-                          row.original.id,
-                          !isSelected,
-                          e.shiftKey,
-                        );
-                      }
-                    : undefined;
-                  const defaultRow = (
-                    <TableRow
+              : table
+                  .getRowModel()
+                  .rows.map((row) => (
+                    <MemoDataTableRow
                       key={row.id}
-                      data-state={isSelected ? "selected" : undefined}
-                      className={
-                        listSelect.selecting ? "cursor-pointer" : undefined
-                      }
-                      onClick={onRowClick}
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext(),
-                          )}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  );
-                  const onRowSelectedChanged = (
-                    selected: boolean,
-                    shiftKey: boolean,
-                  ) =>
-                    listSelect.onSelectChange(
-                      row.original.id,
-                      selected,
-                      shiftKey,
-                    );
-                  return (
-                    <React.Fragment key={row.id}>
-                      {renderRow
-                        ? renderRow(
-                            row.original,
-                            defaultRow,
-                            onRowSelectedChanged,
-                          )
-                        : defaultRow}
-                    </React.Fragment>
-                  );
-                })}
+                      row={row}
+                      isSelected={row.getIsSelected()}
+                      selecting={listSelect.selecting}
+                      onSelectChange={listSelect.onSelectChange}
+                      renderRow={renderRow}
+                      columnVersion={columnLayoutKey}
+                    />
+                  ))}
           </TableBody>
         </Table>
       )}
     </div>
   );
 }
+
+interface MemoDataTableRowProps<TItem extends IHasID> {
+  row: ReturnType<EntityTable<TItem>["getRowModel"]>["rows"][number];
+  isSelected: boolean;
+  selecting: boolean;
+  onSelectChange: IListSelect<TItem>["onSelectChange"];
+  renderRow?: EntityDataTableProps<TItem>["renderRow"];
+  columnVersion: string;
+}
+
+const MemoDataTableRow = memo(function MemoDataTableRow<TItem extends IHasID>({
+  row,
+  isSelected,
+  selecting,
+  onSelectChange,
+  renderRow,
+}: MemoDataTableRowProps<TItem>) {
+  // In select mode, clicks on blank row chrome toggle that row (matches the
+  // card view's tap-to-select). Skip controls and copyable values.
+  const onRowClick = selecting
+    ? (e: React.MouseEvent<HTMLTableRowElement>) => {
+        const target = e.target as HTMLElement;
+        if (
+          target.closest(
+            'a, button, input, label, [role="button"], [role="menuitem"], [data-selectable-text], code, pre',
+          )
+        ) {
+          return;
+        }
+        onSelectChange(row.original.id, !isSelected, e.shiftKey);
+      }
+    : undefined;
+  const defaultRow = (
+    <TableRow
+      data-state={isSelected ? "selected" : undefined}
+      className={selecting ? "cursor-pointer" : undefined}
+      style={{
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 52px",
+      }}
+      onClick={onRowClick}
+    >
+      {row.getVisibleCells().map((cell) => (
+        <TableCell key={cell.id}>
+          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        </TableCell>
+      ))}
+    </TableRow>
+  );
+  if (!renderRow) return defaultRow;
+  const onRowSelectedChanged = (selected: boolean, shiftKey: boolean) =>
+    onSelectChange(row.original.id, selected, shiftKey);
+  return <>{renderRow(row.original, defaultRow, onRowSelectedChanged)}</>;
+}) as <TItem extends IHasID>(
+  props: MemoDataTableRowProps<TItem>,
+) => React.ReactElement;

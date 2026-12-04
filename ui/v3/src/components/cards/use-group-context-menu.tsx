@@ -110,16 +110,14 @@ export function useGroupContextMenu({
     </EntityContextMenuContent>
   );
 
-  const dialogs = (
-    <>
-      <DeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        entityName={group.name}
-        onConfirm={handleConfirmedDelete}
-      />
-    </>
-  );
+  const dialogs = deleteOpen ? (
+    <DeleteDialog
+      open={deleteOpen}
+      onOpenChange={setDeleteOpen}
+      entityName={group.name}
+      onConfirm={handleConfirmedDelete}
+    />
+  ) : null;
 
   return { menuContent, dialogs, onContextMenuOpen };
 }

@@ -180,46 +180,53 @@ export function useSceneContextMenu({
   const dialogs = (
     <>
       {performerImage.dialog}
-      <DeleteDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        entityName={objectTitle(scene) || undefined}
-        showFileOptions
-        details={
-          scene.files.length > 0 ? (
-            <DeleteFilesList paths={scene.files.map((f) => f.path)} />
-          ) : undefined
-        }
-        detailsLabel={intl.formatMessage(
-          {
-            id: "dialogs.delete_show_files_count",
-            defaultMessage:
-              "Show {count, plural, one {# file} other {# files}}",
-          },
-          { count: scene.files.length },
-        )}
-        onConfirm={handleConfirmedDelete}
-      />
-      <SceneGenerateDialog
-        open={generateOpen}
-        onOpenChange={setGenerateOpen}
-        sceneIds={[scene.id]}
-        hasMarkers={(scene.scene_markers?.length ?? 0) > 0}
-      />
-      <SceneMergeDialog
-        open={mergeOpen}
-        onOpenChange={setMergeOpen}
-        sources={[
-          {
-            id: scene.id,
-            title: objectTitle(scene),
-            date: scene.date ?? null,
-            paths: { screenshot: scene.paths.screenshot ?? null },
-            studio: scene.studio ? { name: scene.studio.name } : null,
-            performers: scene.performers?.map((p) => ({ name: p.name })) ?? [],
-          },
-        ]}
-      />
+      {deleteOpen && (
+        <DeleteDialog
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          entityName={objectTitle(scene) || undefined}
+          showFileOptions
+          details={
+            scene.files.length > 0 ? (
+              <DeleteFilesList paths={scene.files.map((f) => f.path)} />
+            ) : undefined
+          }
+          detailsLabel={intl.formatMessage(
+            {
+              id: "dialogs.delete_show_files_count",
+              defaultMessage:
+                "Show {count, plural, one {# file} other {# files}}",
+            },
+            { count: scene.files.length },
+          )}
+          onConfirm={handleConfirmedDelete}
+        />
+      )}
+      {generateOpen && (
+        <SceneGenerateDialog
+          open={generateOpen}
+          onOpenChange={setGenerateOpen}
+          sceneIds={[scene.id]}
+          hasMarkers={(scene.scene_markers?.length ?? 0) > 0}
+        />
+      )}
+      {mergeOpen && (
+        <SceneMergeDialog
+          open={mergeOpen}
+          onOpenChange={setMergeOpen}
+          sources={[
+            {
+              id: scene.id,
+              title: objectTitle(scene),
+              date: scene.date ?? null,
+              paths: { screenshot: scene.paths.screenshot ?? null },
+              studio: scene.studio ? { name: scene.studio.name } : null,
+              performers:
+                scene.performers?.map((p) => ({ name: p.name })) ?? [],
+            },
+          ]}
+        />
+      )}
     </>
   );
 

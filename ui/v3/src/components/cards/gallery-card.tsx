@@ -116,6 +116,7 @@ export const GalleryCard: React.FC<GalleryCardProps> = ({
   // finishes, so the click target always matches what's on screen.
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const pendingScrubRef = useRef<HTMLImageElement | null>(null);
+  const pendingUrlRef = useRef<string | null>(null);
 
   const previewBase = !isMobile ? gallery.paths.preview : null;
   const canScrub = !!previewBase && gallery.image_count > 1;
@@ -124,16 +125,21 @@ export const GalleryCard: React.FC<GalleryCardProps> = ({
     (index: number) => {
       if (!previewBase) return;
       const url = `${previewBase}/${index}`;
-      if (url === scrubImage) return;
+      if (url === scrubImage || url === pendingUrlRef.current) return;
+      pendingUrlRef.current = url;
       const img = new Image();
       pendingScrubRef.current = img;
       const commit = () => {
         if (pendingScrubRef.current === img) {
+          pendingUrlRef.current = null;
           setScrubImage(url);
           setScrubIndex(index);
         }
       };
       img.onload = commit;
+      img.onerror = () => {
+        if (pendingScrubRef.current === img) pendingUrlRef.current = null;
+      };
       img.src = url;
       // Cache hit: <img>.complete is true synchronously after src assign.
       if (img.complete && img.naturalWidth > 0) commit();
@@ -147,6 +153,7 @@ export const GalleryCard: React.FC<GalleryCardProps> = ({
       setScrubImage(null);
       setScrubIndex(null);
       pendingScrubRef.current = null;
+      pendingUrlRef.current = null;
     }
   }, [canScrub]);
 

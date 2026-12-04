@@ -130,7 +130,7 @@ export const ImageCard: React.FC<ImageCardProps> = ({
         />
       </EntityCard>
 
-      {!externalPreviewClick && lightboxSrc && (
+      {!externalPreviewClick && lightboxOpen && lightboxSrc && (
         <Lightbox
           open={lightboxOpen}
           onClose={() => setLightboxOpen(false)}

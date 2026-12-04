@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 const isMobile = () =>
   window.matchMedia("only screen and (max-width: 576px)").matches;
@@ -7,6 +7,39 @@ const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
 
 function matchesMediaQuery(query: string) {
   return window.matchMedia(query).matches;
+}
+
+interface MediaQueryEntry {
+  mql: MediaQueryList;
+  listeners: Set<() => void>;
+  onChange: () => void;
+}
+
+// Keyed by the active `window.matchMedia` function so test mocks that stub
+// `window.matchMedia` get a clean entry map without sharing stale listeners.
+const mediaQueryStores = new WeakMap<
+  typeof window.matchMedia,
+  Map<string, MediaQueryEntry>
+>();
+
+function getMediaQueryEntry(query: string): MediaQueryEntry {
+  const matchMediaFn = window.matchMedia;
+  let map = mediaQueryStores.get(matchMediaFn);
+  if (!map) {
+    map = new Map();
+    mediaQueryStores.set(matchMediaFn, map);
+  }
+  let entry = map.get(query);
+  if (!entry) {
+    const mql = matchMediaFn.call(window, query);
+    const listeners = new Set<() => void>();
+    const onChange = () => {
+      for (const listener of listeners) listener();
+    };
+    entry = { mql, listeners, onChange };
+    map.set(query, entry);
+  }
+  return entry;
 }
 
 /**
@@ -18,27 +51,29 @@ function matchesMediaQuery(query: string) {
  */
 export const useIsTouch = (): boolean => useMediaQuery("(pointer: coarse)");
 
-// from: https://dev.to/salimzade/handle-media-query-in-react-with-hooks-3cp3
+/** Shares a single MediaQueryList listener per query across all mounted callers. */
 export const useMediaQuery = (query: string): boolean => {
-  const [matches, setMatches] = useState<boolean>(
-    () => window.matchMedia(query).matches,
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const entry = getMediaQueryEntry(query);
+      if (entry.listeners.size === 0) {
+        entry.mql.addEventListener("change", entry.onChange);
+      }
+      entry.listeners.add(listener);
+      return () => {
+        entry.listeners.delete(listener);
+        if (entry.listeners.size === 0) {
+          entry.mql.removeEventListener("change", entry.onChange);
+        }
+      };
+    },
+    [query],
   );
-
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    setMatches(media.matches);
-
-    // Define the listener as a separate function to avoid recreating it on each render
-    const listener = () => setMatches(media.matches);
-
-    // Use 'change' instead of 'resize' for better performance
-    media.addEventListener("change", listener);
-
-    // Cleanup function to remove the event listener
-    return () => media.removeEventListener("change", listener);
-  }, [query]); // Only recreate the listener when 'matches' or 'query' changes
-
-  return matches;
+  const getSnapshot = useCallback(
+    () => getMediaQueryEntry(query).mql.matches,
+    [query],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => false);
 };
 
 const ScreenUtils = {

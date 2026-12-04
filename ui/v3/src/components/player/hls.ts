@@ -303,6 +303,15 @@ export interface HlsEngineLike {
   stopLoad(): void;
   startLoad(startPosition?: number): void;
   trigger(event: string, data: unknown): void;
+  recoverMediaError?: () => void;
+  on?: (
+    event: string,
+    listener: (event: string, data: { fatal?: boolean; type?: string }) => void,
+  ) => void;
+  off?: (
+    event: string,
+    listener: (event: string, data: { fatal?: boolean; type?: string }) => void,
+  ) => void;
   readonly bufferingEnabled?: boolean;
   pauseBuffering?: () => void;
   resumeBuffering?: () => void;

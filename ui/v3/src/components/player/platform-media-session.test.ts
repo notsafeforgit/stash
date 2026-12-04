@@ -156,3 +156,34 @@ it("routes OS resume through the player's current explicit play handler", () => 
   expect(p.options.play).toHaveBeenCalledOnce();
   expect(p.playback.play).not.toHaveBeenCalled();
 });
+
+it("avoids redundant MediaSession IPC on steady-state playback frames", () => {
+  vi.useFakeTimers();
+  try {
+    const p = player();
+    p.playback.state.paused = false;
+    p.playback.state.playbackRate = 1;
+    p.refresh();
+    const initialActionCalls = session.setActionHandler.mock.calls.length;
+    const initialPositionCalls = session.setPositionState.mock.calls.length;
+
+    for (let i = 1; i <= 10; i++) {
+      vi.advanceTimersByTime(16);
+      p.playback.state.currentTime += 0.016;
+      p.refresh();
+    }
+    expect(session.setActionHandler).toHaveBeenCalledTimes(initialActionCalls);
+    expect(session.setPositionState).toHaveBeenCalledTimes(
+      initialPositionCalls,
+    );
+
+    // Seeking (>0.5s discontinuity) publishes updated position state immediately.
+    p.playback.state.currentTime += 5;
+    p.refresh();
+    expect(session.setPositionState).toHaveBeenCalledTimes(
+      initialPositionCalls + 1,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});

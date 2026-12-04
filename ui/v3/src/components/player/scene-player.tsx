@@ -2,7 +2,7 @@ import type { PreviewImageData } from "@/components/shared/preview-image";
 import type { PlayerQuality } from "@/core/player-quality";
 import { selectScenePlayerSource } from "./scene-player-sources";
 import type { SceneActivityScope } from "@/core/scene-activity";
-import { SceneActivityEffects } from "./scene-activity-effects";
+import { SceneActivityEffectsContext } from "./scene-activity-context";
 import { ScenePlayerControlsProvider } from "./scene-player-controls";
 /**
  * Scene player: one player root and store per session.
@@ -25,6 +25,7 @@ import { ScenePlayerControlsProvider } from "./scene-player-controls";
 import type React from "react";
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -41,6 +42,7 @@ import { GoogleCast } from "@videojs/react/extensions/google-cast";
 import { videoFeatures } from "@videojs/react/video";
 import { bufferFeature } from "@videojs/core/dom";
 import { sceneBufferFeature } from "./scene-buffer-feature";
+import { getHlsEngine } from "./hls";
 import { SceneVideo } from "./scene-video";
 import { SceneScrubPreview } from "./scene-scrub-preview";
 import { ScrubTimingReadout } from "./scrub-timing-readout";
@@ -286,6 +288,10 @@ interface ScenePlayerProps {
    * marker editor.
    */
   clipBoundsEdit?: ClipBoundsEdit;
+  /** Whether to proactively prepare background keyframe scrub stills while
+   *  playing. Disable in channel-surfing surfaces like TV where users rarely
+   *  scrub individual items. Defaults to true. */
+  backgroundScrubPrepare?: boolean;
 }
 
 export type { ClipBoundsEdit };
@@ -323,16 +329,41 @@ function StoreBridge({
 // canvas overlay isn't visible).
 function MediaBridge({
   mediaRef,
+  sourceKey,
 }: {
   mediaRef: React.MutableRefObject<unknown>;
+  sourceKey: string | undefined;
 }) {
   const media = Player.useMedia();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-attach fatal HLS error recovery when sourceKey changes
   useEffect(() => {
     mediaRef.current = media;
+    const engine = getHlsEngine(media);
+    let networkRecovered = false;
+    let mediaRecovered = false;
+    const onHlsError = (
+      _event: string,
+      data: { fatal?: boolean; type?: string },
+    ) => {
+      if (!data?.fatal || !engine) return;
+      if (data.type === "networkError" && !networkRecovered) {
+        networkRecovered = true;
+        engine.startLoad();
+      } else if (
+        data.type === "mediaError" &&
+        !mediaRecovered &&
+        engine.recoverMediaError
+      ) {
+        mediaRecovered = true;
+        engine.recoverMediaError();
+      }
+    };
+    engine?.on?.("hlsError", onHlsError);
     return () => {
+      engine?.off?.("hlsError", onHlsError);
       if (mediaRef.current === media) mediaRef.current = null;
     };
-  }, [media, mediaRef]);
+  }, [media, mediaRef, sourceKey]);
   return null;
 }
 
@@ -382,7 +413,9 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
   posterSrc,
   posterImage,
   clipBoundsEdit,
+  backgroundScrubPrepare = true,
 }) => {
+  const ActivityEffects = useContext(SceneActivityEffectsContext);
   const playbackKey = playbackKeyProp ?? scene.id;
   const playbackRateRef = useRef(1);
   const stoppedAtEndRef = useRef(false);
@@ -689,7 +722,8 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
     ready: sourceReady,
     scrubSource,
     scrubKeyframes,
-    scrubTime,
+    scrubActive,
+    scrubChannel,
     scrubPreviewPending,
     handleScrubReady,
     handleScrubFailure,
@@ -942,6 +976,34 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
     [scene, posterSrc],
   );
 
+  const handleVideoSeeking = useCallback(
+    (event: React.SyntheticEvent<HTMLVideoElement>) => {
+      if (event.currentTarget.currentTime < event.currentTarget.duration - 0.25)
+        endedHandledRef.current = false;
+    },
+    [],
+  );
+
+  const handleVideoLoopEnded = useCallback(
+    (event: React.SyntheticEvent<HTMLVideoElement>) => {
+      if (event.currentTarget.ended) handleLoop(0);
+    },
+    [handleLoop],
+  );
+
+  const handleVideoRateChange = useCallback(
+    (event: React.SyntheticEvent<HTMLVideoElement>) => {
+      const video = event.currentTarget;
+      playbackRateRef.current = video.playbackRate;
+      // load() resets playbackRate to defaultPlaybackRate. Keep the native
+      // default in sync, including a held 2× gesture spanning auto-advance.
+      if (video.defaultPlaybackRate !== video.playbackRate) {
+        video.defaultPlaybackRate = video.playbackRate;
+      }
+    },
+    [],
+  );
+
   const mediaElement = (
     <SceneVideo
       data-playback-video
@@ -950,13 +1012,7 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
       sourceType={activeSource?.type}
       autoPlay={effectiveAutoPlay}
       muted={initiallyMuted || undefined}
-      onSeeking={(event) => {
-        if (
-          event.currentTarget.currentTime <
-          event.currentTarget.duration - 0.25
-        )
-          endedHandledRef.current = false;
-      }}
+      onSeeking={handleVideoSeeking}
       playsInline
       disableRemotePlayback={!castingAllowed || finalSrc?.startsWith("blob:")}
       preload={preload}
@@ -967,24 +1023,14 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
       onEnded={
         sourceReady && !clipRange
           ? loopEnabled
-            ? (event) => {
-                if (event.currentTarget.ended) handleLoop(0);
-              }
+            ? handleVideoLoopEnded
             : handleEnded
           : undefined
       }
       // Observe native failures before the media adapter processes the event.
       onErrorCapture={handleMediaError}
       onLoadedMetadata={handleLoadedMetadata}
-      onRateChange={(event) => {
-        const video = event.currentTarget;
-        playbackRateRef.current = video.playbackRate;
-        // load() resets playbackRate to defaultPlaybackRate. Keep the native
-        // default in sync, including a held 2× gesture spanning auto-advance.
-        if (video.defaultPlaybackRate !== video.playbackRate) {
-          video.defaultPlaybackRate = video.playbackRate;
-        }
-      }}
+      onRateChange={handleVideoRateChange}
       className="size-full"
     >
       {trackElements}
@@ -1030,9 +1076,9 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
         {/* Source changes and recovery retain the player and native video. */}
         <Player.Player>
           <StoreBridge storeRef={storeRef} />
-          <MediaBridge mediaRef={mediaRef} />
-          {activityScope?.kind === "online-scene" && (
-            <SceneActivityEffects
+          <MediaBridge mediaRef={mediaRef} sourceKey={finalSrc} />
+          {activityScope?.kind === "online-scene" && ActivityEffects && (
+            <ActivityEffects
               Player={Player}
               scope={activityScope}
               duration={fileDuration ?? 0}
@@ -1101,10 +1147,11 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
                   sceneId={scene.id}
                   source={scrubSource}
                   keyframes={scrubKeyframes}
-                  time={scrubTime}
+                  channel={scrubChannel}
                   start={clipRange?.start ?? 0}
                   end={clipRange?.end ?? fileDuration}
                   offset={offsetStart}
+                  backgroundPrepare={backgroundScrubPrepare}
                   onFailure={handleScrubFailure}
                   onReady={handleScrubReady}
                 />
@@ -1127,7 +1174,7 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
                   ? posterImage
                   : scene.preview_image
               }
-              hide={reloading || scrubTime !== null}
+              hide={reloading || scrubActive}
               minMediaTime={
                 clipRange ? Math.max(0, clipRange.start - offsetStart) : 0
               }

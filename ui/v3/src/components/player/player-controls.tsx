@@ -10,7 +10,14 @@
  * `createPlayer(...)` call and passes its `CreatePlayerResult` down.
  */
 import type React from "react";
-import { useEffect, useCallback, useState, useRef, useMemo } from "react";
+import {
+  useEffect,
+  useCallback,
+  useState,
+  useRef,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import {
   AirPlayButton,
   CastButton,
@@ -175,6 +182,33 @@ interface PositionSliderProps {
   clipBoundsEdit?: ClipBoundsEdit;
 }
 
+const EMPTY_BUFFERED: [number, number][] = [];
+
+interface ScrubTimeStore {
+  get: () => number | null;
+  set: (time: number | null) => void;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function createScrubTimeStore(): ScrubTimeStore {
+  let value: number | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (next) => {
+      if (value === next) return;
+      value = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
 function PositionSlider({
   onScrubChange,
   Player,
@@ -188,9 +222,14 @@ function PositionSlider({
   seekDisplayTarget,
   clipBoundsEdit,
 }: PositionSliderProps) {
-  const mediaCurrentTime = Player.usePlayer((s) => s.currentTime);
-  const mediaBuffered = Player.usePlayer((s) => s.buffered);
   const controlsVisible = Player.usePlayer((s) => s.controlsVisible);
+  // Skip 60-120 Hz position updates while controls are hidden (opacity-0 inert).
+  const mediaCurrentTime = Player.usePlayer((s) =>
+    s.controlsVisible ? s.currentTime : -1,
+  );
+  const mediaBuffered = Player.usePlayer((s) =>
+    s.controlsVisible ? s.buffered : EMPTY_BUFFERED,
+  );
 
   // `Math.max(0, …)` covers the brief reload window in clip-display mode:
   // for HLS / direct sources `offsetStart` is shifted negative by the
@@ -205,7 +244,9 @@ function PositionSlider({
       ? seekDisplayTarget
       : reloading
         ? offsetStart
-        : offsetStart + mediaCurrentTime,
+        : mediaCurrentTime < 0
+          ? offsetStart
+          : offsetStart + mediaCurrentTime,
   );
   const bufferedRanges = useMemo(
     () =>
@@ -479,24 +520,36 @@ function TimeDisplay({
   fileDuration,
   reloading,
   seekDisplayTarget,
+  scrubStore,
 }: {
   Player: PlayerInstance;
   offsetStart: number;
   fileDuration: number;
   reloading: boolean;
   seekDisplayTarget: number | null;
+  scrubStore: ScrubTimeStore;
 }) {
-  const mediaCurrentTime = Player.usePlayer((s) => s.currentTime);
+  const scrubTime = useSyncExternalStore(scrubStore.subscribe, scrubStore.get);
+  const displayOverride = scrubTime ?? seekDisplayTarget;
+  // Format shows whole seconds; floor in the selector so this component
+  // re-renders at <=1 Hz during playback (and 0 Hz while controls are hidden).
+  const mediaWholeSecond = Player.usePlayer((s) =>
+    s.controlsVisible
+      ? Math.floor(Math.max(0, offsetStart + s.currentTime))
+      : -1,
+  );
   // See PositionSlider for the `Math.max(0, …)` rationale — the same
   // negative-time underflow during the reload window in clip-display mode
   // applies here.
   const trueTime = Math.max(
     0,
-    seekDisplayTarget != null
-      ? seekDisplayTarget
+    displayOverride != null
+      ? displayOverride
       : reloading
         ? offsetStart
-        : offsetStart + mediaCurrentTime,
+        : mediaWholeSecond < 0
+          ? offsetStart
+          : mediaWholeSecond,
   );
 
   return (
@@ -586,8 +639,9 @@ function ControlBar({
   onMenuOpenChange,
   clipBoundsEdit,
 }: ControlBarProps) {
-  // Both readouts follow the draft even while a buffered frame is decoding.
-  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  // Both readouts follow the draft even while a buffered frame is decoding,
+  // isolated in a store so scrubbing never re-renders the whole ControlBar.
+  const [scrubStore] = useState(createScrubTimeStore);
   const intl = useIntl();
   const paused = Player.usePlayer((s) => s.paused);
   const muted = Player.usePlayer((s) => s.muted);
@@ -608,7 +662,8 @@ function ControlBar({
       offsetStart={offsetStart}
       fileDuration={fileDuration}
       reloading={reloading}
-      seekDisplayTarget={scrubTime ?? seekDisplayTarget}
+      seekDisplayTarget={seekDisplayTarget}
+      scrubStore={scrubStore}
     />
   );
   const deviceControls = (
@@ -729,7 +784,7 @@ function ControlBar({
           onSeek={onSeek}
           onSeekPreview={onSeekPreview}
           previewPending={previewPending}
-          onScrubChange={setScrubTime}
+          onScrubChange={scrubStore.set}
           reloading={reloading}
           seekDisplayTarget={seekDisplayTarget}
           clipBoundsEdit={clipBoundsEdit}
@@ -810,8 +865,8 @@ function ControlBar({
                 !onClose && "lg:relative lg:flex",
               )}
             >
-              <VolumeSlider.Track className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1 bg-white/30 rounded-full group-hover:h-1.5 transition-all" />
-              <VolumeSlider.Fill className="absolute left-0 top-1/2 -translate-y-1/2 h-1 w-[var(--media-slider-fill)] bg-white rounded-full group-hover:h-1.5 transition-all" />
+              <VolumeSlider.Track className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1 bg-white/30 rounded-full group-hover:h-1.5 transition-[height]" />
+              <VolumeSlider.Fill className="absolute left-0 top-1/2 -translate-y-1/2 h-1 w-[var(--media-slider-fill)] bg-white rounded-full group-hover:h-1.5 transition-[height]" />
               <VolumeSlider.Thumb className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 left-[var(--media-slider-fill)] w-3 h-3 bg-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity" />
             </VolumeSlider.Root>
 

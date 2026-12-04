@@ -1,16 +1,12 @@
 import { useLayoutEffect, useRef } from "react";
 import { useApolloClient } from "@apollo/client/react";
 import type { ApolloClient } from "@apollo/client";
-import type { CreatePlayerResult, VideoPlayerStore } from "@videojs/react";
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useConfigurationContextOptional } from "@/hooks/config";
 import { useToast } from "@/hooks/toast";
 import * as GQL from "@/core/generated-graphql";
-import {
-  SceneActivityVisit,
-  SceneActivityWriter,
-  type SceneActivityScope,
-} from "@/core/scene-activity";
+import type { SceneActivityEffectsProps } from "./scene-activity-context";
+import { SceneActivityVisit, SceneActivityWriter } from "@/core/scene-activity";
 
 const writers = new WeakMap<ApolloClient, SceneActivityWriter>();
 
@@ -22,15 +18,7 @@ export function SceneActivityEffects({
   source,
   suspended,
   ready,
-}: {
-  Player: CreatePlayerResult<VideoPlayerStore>;
-  scope: Extract<SceneActivityScope, { kind: "online-scene" }>;
-  duration: number;
-  offsetStart: number;
-  source: string | undefined;
-  suspended: boolean;
-  ready: boolean;
-}) {
+}: SceneActivityEffectsProps) {
   const client = useApolloClient();
   const store = Player.usePlayer();
   const configuration = useConfigurationContextOptional()?.configuration;
@@ -53,11 +41,12 @@ export function SceneActivityEffects({
   } | null>(null);
   const refreshRef = useRef<() => void>(() => {});
   useLayoutEffect(() => {
-    const enabled = () =>
+    const enabledFromCache = () =>
       (
         client.readQuery({ query: GQL.ConfigurationDocument })?.configuration
           .ui ?? latest.current.ui
       )?.trackActivity !== false;
+    const enabled = () => latest.current.ui?.trackActivity !== false;
     let writer = writers.get(client);
     if (!writer) {
       writer = new SceneActivityWriter();
@@ -109,31 +98,45 @@ export function SceneActivityEffects({
               },
             });
           },
-          enabled,
+          enabledFromCache,
           report,
         ),
       };
     }
     const { visit, flush } = visitRef.current;
     let wasPlaying = false;
-    const sample = () => {
+    let lastSampleAt = -Infinity;
+    let lastSignature = "";
+    const sample = (force = false) => {
       const options = latest.current;
       if (!enabled() || options.suspended) {
+        lastSignature = "";
         visit.suspend();
         return;
       }
       const state = store.state;
       const playing = !state.paused && !state.ended;
+      const readyNow = options.ready && !state.waiting;
+      const now = performance.now();
+      const signature = `${playing ? 1 : 0}:${state.seeking ? 1 : 0}:${readyNow ? 1 : 0}:${state.ended ? 1 : 0}:${state.playbackRate}:${options.offsetStart}:${options.duration}:${options.source ?? ""}`;
+      // Video.js timeFeature fires store subscribers at display refresh rate
+      // (60-120 Hz). Throttle steady-state playback ticks to ~2 Hz while
+      // keeping state transitions and checkpoints immediate.
+      if (!force && signature === lastSignature && now - lastSampleAt < 500) {
+        return;
+      }
+      lastSampleAt = now;
+      lastSignature = signature;
       visit.observe(
         {
-          now: performance.now(),
+          now,
           source: options.source,
           position: options.offsetStart + state.currentTime,
           duration: options.duration,
           rate: state.playbackRate,
           playing,
           seeking: state.seeking,
-          ready: options.ready && !state.waiting,
+          ready: readyNow,
           ended: state.ended,
         },
         options.ui?.minimumPlayPercent ?? 0,
@@ -142,11 +145,11 @@ export function SceneActivityEffects({
       wasPlaying = playing;
     };
     const checkpoint = () => {
-      sample();
+      sample(true);
       flush(visit.snapshot());
     };
-    refreshRef.current = sample;
-    const unsubscribe = store.subscribe(sample);
+    refreshRef.current = () => sample(true);
+    const unsubscribe = store.subscribe(() => sample(false));
     const timer = window.setInterval(checkpoint, 15000);
     window.addEventListener("pagehide", checkpoint);
     const visibility = () => {
@@ -154,7 +157,7 @@ export function SceneActivityEffects({
       visit.suspend();
     };
     document.addEventListener("visibilitychange", visibility);
-    sample();
+    sample(true);
     return () => {
       refreshRef.current = () => {};
       unsubscribe();

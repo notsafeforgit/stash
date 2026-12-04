@@ -4,7 +4,13 @@ import { sourceTrackingTabs } from "@/core/source-tracking";
 import { NativeMetadataReview } from "@/components/detail/native-metadata-review";
 import { NativeSourceReview } from "@/components/detail/native-source-review";
 import { EntityActionButton } from "@/components/detail/entity-actions-menu";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   createFileRoute,
   useNavigate,
@@ -370,6 +376,11 @@ function SceneDetailPage() {
         : undefined;
   useDocumentTitle(scene ? objectTitle(scene) || undefined : undefined);
 
+  const activityScope = useMemo(
+    () => ({ kind: "online-scene" as const, sceneId, visitKey: sceneId }),
+    [sceneId],
+  );
+
   if (loading && !scene) {
     return (
       <div className="flex items-center justify-center h-48 text-muted-foreground">
@@ -547,7 +558,7 @@ function SceneDetailPage() {
       initialTimestamp={t}
       autoplay={autoplay}
       autostartEnabled={autostartEnabled}
-      activityScope={{ kind: "online-scene", sceneId, visitKey: sceneId }}
+      activityScope={activityScope}
       sendSetTimestamp={sendSetTimestamp}
       sendGetCurrentTime={sendGetCurrentTime}
       fill={viewerOpen}

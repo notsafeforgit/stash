@@ -57,6 +57,18 @@ export function scrubKeyframeURLs(
   };
 }
 
+function createScrubSessionId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Buffered seeks reuse decoded low-resolution media. Unbuffered targets are
  * throttled, not debounced: continuous dragging must still request frames.
  * Only a foreground gesture starts this session; background coverage uses
@@ -170,13 +182,15 @@ export function createScrubStream(
       return;
     if (!owner) {
       const url = new URL(source);
-      owner = new PlayerTranscodeSession(sceneId, crypto.randomUUID());
+      owner = new PlayerTranscodeSession(sceneId, createScrubSessionId());
       url.searchParams.set("stream_session", owner.id!);
       url.searchParams.set("start", String(target));
       owner.selectSource(url.toString());
       if (Hls.isSupported()) {
         engine = new Hls({
           autoStartLoad: false,
+          lowLatencyMode: false,
+          startFragPrefetch: true,
           startPosition: target,
           backBufferLength: 15,
           maxBufferLength: 4,

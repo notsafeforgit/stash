@@ -56,6 +56,7 @@ export interface ScenePlayerCommands {
 }
 type ControlContext = {
   commands: ScenePlayerCommands;
+  readKey: <K extends keyof ScenePlayerState>(key: K) => ScenePlayerState[K];
   subscribe: (listener: () => void) => () => void;
 };
 const Context = createContext<ControlContext | null>(null);
@@ -74,10 +75,7 @@ export function useScenePlayerValue<K extends keyof ScenePlayerState>(
 ): ScenePlayerState[K] {
   const value = useContext(Context);
   if (!value) throw new Error("Scene player state requires a ScenePlayer");
-  return useSyncExternalStore(
-    value.subscribe,
-    () => value.commands.read()[key],
-  );
+  return useSyncExternalStore(value.subscribe, () => value.readKey(key));
 }
 export function useScenePlayerSourcesMenu() {
   const value = useContext(SourcesContext);
@@ -121,11 +119,20 @@ export function ScenePlayerControlsProvider({
   const store = Player.usePlayer();
   const [listeners] = useState(() => new Set<() => void>());
   const latest = useCommittedRef(options);
-  // Presentation options commit independently of media events. Scalar
-  // subscribers compare their selected value before scheduling a render.
+  // Presentation options commit independently of media events. Notify
+  // subscribers only when one of the exposed state fields actually changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: notify subscribers when exposed presentation state changes
   useLayoutEffect(() => {
     for (const notify of listeners) notify();
-  });
+  }, [
+    listeners,
+    options.offsetStart,
+    options.ready,
+    options.previewPending,
+    options.zoomed,
+    options.reloading,
+    options.seekDisplayTarget,
+  ]);
   const value = useMemo<ControlContext>(() => {
     let originalRate: number | undefined;
     const readBufferedRanges = createBufferedRangesReader();
@@ -139,7 +146,47 @@ export function ScenePlayerControlsProvider({
         if (track) track.mode = i === index ? "showing" : "disabled";
       }
     };
+    const readKey = <K extends keyof ScenePlayerState>(
+      key: K,
+    ): ScenePlayerState[K] => {
+      switch (key) {
+        case "paused":
+          return store.state.paused as ScenePlayerState[K];
+        case "muted":
+          return store.state.muted as ScenePlayerState[K];
+        case "volume":
+          return store.state.volume as ScenePlayerState[K];
+        case "rate":
+          return store.state.playbackRate as ScenePlayerState[K];
+        case "position":
+          return (latest.current.offsetStart +
+            store.state.currentTime) as ScenePlayerState[K];
+        case "displayPosition":
+          return (latest.current.seekDisplayTarget ??
+            (latest.current.reloading
+              ? latest.current.offsetStart
+              : latest.current.offsetStart +
+                store.state.currentTime)) as ScenePlayerState[K];
+        case "bufferedRanges":
+          return readBufferedRanges(
+            latest.current.reloading ? [] : store.state.buffered,
+            latest.current.offsetStart,
+          ) as ScenePlayerState[K];
+        case "ready":
+          return latest.current.ready as ScenePlayerState[K];
+        case "previewPending":
+          return latest.current.previewPending as ScenePlayerState[K];
+        case "zoomed":
+          return latest.current.zoomed as ScenePlayerState[K];
+        case "error":
+          return (store.state.error?.message ?? null) as ScenePlayerState[K];
+        case "canPip":
+          return (store.state.pictureInPictureAvailability ===
+            "available") as ScenePlayerState[K];
+      }
+    };
     return {
+      readKey,
       subscribe: (listener) => {
         listeners.add(listener);
         const unsubscribe = store.subscribe(listener);

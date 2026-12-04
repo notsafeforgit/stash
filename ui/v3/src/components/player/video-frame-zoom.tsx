@@ -734,43 +734,51 @@ export function VideoFrameZoom({
     }
 
     // ── Listener registration ─────────────────────────────────────
+    // Scope non-passive wheel/touch/gesture listeners to the player container
+    // instead of window so scrolling elsewhere on the page (e.g. Scene Detail
+    // tabs) stays purely compositor-driven without blocking on the main thread.
+    const scopeEl: EventTarget =
+      wrapperRef.current?.closest("[data-scene-player]") ??
+      wrapperRef.current ??
+      window;
     const cleanup: Array<() => void> = [];
-    function bind<K extends keyof WindowEventMap>(
-      name: K,
-      handler: (e: WindowEventMap[K]) => void,
-      options?: AddEventListenerOptions,
-    ): void;
-    function bind(
-      name: string,
-      handler: EventListener,
-      options?: AddEventListenerOptions,
-    ): void;
-    function bind(
+    function bindOn(
+      target: EventTarget,
       name: string,
       handler: EventListener,
       options: AddEventListenerOptions = { capture: true },
     ) {
-      window.addEventListener(name, handler, options);
-      cleanup.push(() => window.removeEventListener(name, handler, options));
+      target.addEventListener(name, handler, options);
+      cleanup.push(() => target.removeEventListener(name, handler, options));
     }
 
-    const passive = { capture: true, passive: false };
+    const nonPassive = { capture: true, passive: false };
     const capture = { capture: true };
 
-    bind("touchstart", onTouchStart, passive);
-    bind("touchmove", onTouchMove, passive);
-    bind("touchend", onTouchEnd, capture);
-    bind("touchcancel", onTouchEnd, capture);
-    bind("wheel", onWheel, passive);
-    bind("pointerdown", onPointerDown, passive);
-    bind("pointermove", onPointerMove, passive);
-    bind("pointerup", onPointerUp, capture);
-    bind("pointercancel", onPointerUp, capture);
-    bind("click", onClick, capture);
+    bindOn(scopeEl, "touchstart", onTouchStart as EventListener, nonPassive);
+    bindOn(scopeEl, "touchmove", onTouchMove as EventListener, nonPassive);
+    bindOn(scopeEl, "touchend", onTouchEnd as EventListener, capture);
+    bindOn(scopeEl, "touchcancel", onTouchEnd as EventListener, capture);
+    bindOn(scopeEl, "wheel", onWheel as EventListener, nonPassive);
+    bindOn(scopeEl, "pointerdown", onPointerDown as EventListener, nonPassive);
+    bindOn(window, "pointermove", onPointerMove as EventListener, capture);
+    bindOn(window, "pointerup", onPointerUp as EventListener, capture);
+    bindOn(window, "pointercancel", onPointerUp as EventListener, capture);
+    bindOn(scopeEl, "click", onClick as EventListener, capture);
     // Safari-only multi-touch trackpad gestures.
-    bind("gesturestart", onGestureStart, passive);
-    bind("gesturechange", onGestureChange, passive);
-    bind("gestureend", onGestureEnd, passive);
+    bindOn(
+      scopeEl,
+      "gesturestart",
+      onGestureStart as EventListener,
+      nonPassive,
+    );
+    bindOn(
+      scopeEl,
+      "gesturechange",
+      onGestureChange as EventListener,
+      nonPassive,
+    );
+    bindOn(scopeEl, "gestureend", onGestureEnd as EventListener, nonPassive);
 
     return () => {
       for (const fn of cleanup) fn();

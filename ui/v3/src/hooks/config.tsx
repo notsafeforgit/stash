@@ -1,45 +1,17 @@
-import React, { useCallback } from "react";
+import { useCallback } from "react";
 import { useMutation } from "@apollo/client/react";
 import type { ApolloCache } from "@apollo/client/cache";
 import * as GQL from "src/core/generated-graphql";
 import { useSaveIndicator } from "./save-indicator";
 import { useToast } from "./toast";
 
-export interface IContext {
-  configuration: GQL.ConfigDataFragment;
-}
-
-export const ConfigurationContext = React.createContext<IContext | null>(null);
-
-export const useConfigurationContext = () => {
-  const context = React.useContext(ConfigurationContext);
-
-  if (context === null) {
-    throw new Error(
-      "useConfigurationContext must be used within a ConfigurationProvider",
-    );
-  }
-
-  return context;
-};
-
-export const useConfigurationContextOptional = () => {
-  return React.useContext(ConfigurationContext);
-};
-
-export const ConfigurationProvider: React.FC<
-  React.PropsWithChildren<IContext>
-> = ({ configuration, children }) => {
-  return (
-    <ConfigurationContext.Provider
-      value={{
-        configuration,
-      }}
-    >
-      {children}
-    </ConfigurationContext.Provider>
-  );
-};
+export {
+  ConfigurationContext,
+  ConfigurationProvider,
+  useConfigurationContext,
+  useConfigurationContextOptional,
+  type IContext,
+} from "./config-context";
 
 function updateUIConfig(
   cache: ApolloCache,

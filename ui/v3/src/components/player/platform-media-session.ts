@@ -41,7 +41,24 @@ export function createPlatformMediaSession(
   const token = Symbol("media-session");
   const session = navigator.mediaSession;
   let wasPlaying = false;
+  let handlersBound = false;
   let previousMetadata: MediaMetadataInit | undefined;
+  let previousPlaybackState: MediaSessionPlaybackState | undefined;
+  let previousNext: (() => void) | null | undefined;
+  let previousPrevious: (() => void) | null | undefined;
+  let lastPosition:
+    | {
+        valid: false;
+      }
+    | {
+        valid: true;
+        duration: number;
+        position: number;
+        playbackRate: number;
+        playing: boolean;
+        updatedAt: number;
+      }
+    | undefined;
   const handle = (
     action: MediaSessionAction,
     handler: MediaSessionActionHandler | null,
@@ -72,6 +89,30 @@ export function createPlatformMediaSession(
     if (handler) handler();
     else playback.pause();
   };
+  const onPlay: MediaSessionActionHandler = () => {
+    const handler = options().play;
+    if (handler) handler();
+    else void Promise.resolve(playback.play()).catch(() => {});
+  };
+  const onStop: MediaSessionActionHandler = () => {
+    pause();
+    clear();
+  };
+  const onSeekTo: MediaSessionActionHandler = (event) => {
+    if (event.seekTime !== undefined) seek(event.seekTime);
+  };
+  const onSeekBackward: MediaSessionActionHandler = (event) =>
+    seek(position().position - (event.seekOffset ?? 10));
+  const onSeekForward: MediaSessionActionHandler = (event) =>
+    seek(position().position + (event.seekOffset ?? 10));
+  const resetCache = () => {
+    handlersBound = false;
+    previousMetadata = undefined;
+    previousPlaybackState = undefined;
+    previousNext = undefined;
+    previousPrevious = undefined;
+    lastPosition = undefined;
+  };
   const clear = () => {
     if (!session || owner !== token) return;
     owner = undefined;
@@ -81,7 +122,7 @@ export function createPlatformMediaSession(
     try {
       session.setPositionState?.();
     } catch {}
-    previousMetadata = undefined;
+    resetCache();
   };
   const refresh = () => {
     if (!session) return;
@@ -90,7 +131,7 @@ export function createPlatformMediaSession(
       !config.suspended && !playback.state.paused && !playback.state.ended;
     if (playing && !wasPlaying) {
       owner = token;
-      previousMetadata = undefined;
+      resetCache();
     }
     wasPlaying = playing;
     if (owner !== token) return;
@@ -105,44 +146,80 @@ export function createPlatformMediaSession(
       session.metadata = new MediaMetadata(config.metadata);
       previousMetadata = config.metadata;
     }
-    session.playbackState = playing ? "playing" : "paused";
-    handle("play", () => {
-      const handler = options().play;
-      if (handler) handler();
-      else void Promise.resolve(playback.play()).catch(() => {});
-    });
-    handle("pause", pause);
-    handle("stop", () => {
-      pause();
-      clear();
-    });
-    handle("seekto", (event) => {
-      if (event.seekTime !== undefined) seek(event.seekTime);
-    });
-    handle("seekbackward", (event) =>
-      seek(position().position - (event.seekOffset ?? 10)),
-    );
-    handle("seekforward", (event) =>
-      seek(position().position + (event.seekOffset ?? 10)),
-    );
-    handle("nexttrack", config.next ?? null);
-    handle("previoustrack", config.previous ?? null);
+    const nextPlaybackState: MediaSessionPlaybackState = playing
+      ? "playing"
+      : "paused";
+    if (previousPlaybackState !== nextPlaybackState) {
+      session.playbackState = nextPlaybackState;
+      previousPlaybackState = nextPlaybackState;
+    }
+    if (!handlersBound) {
+      handle("play", onPlay);
+      handle("pause", pause);
+      handle("stop", onStop);
+      handle("seekto", onSeekTo);
+      handle("seekbackward", onSeekBackward);
+      handle("seekforward", onSeekForward);
+      handlersBound = true;
+    }
+    const nextHandler = config.next ?? null;
+    if (previousNext !== nextHandler) {
+      handle("nexttrack", nextHandler);
+      previousNext = nextHandler;
+    }
+    const previousHandler = config.previous ?? null;
+    if (previousPrevious !== previousHandler) {
+      handle("previoustrack", previousHandler);
+      previousPrevious = previousHandler;
+    }
     const current = position();
-    try {
-      session.setPositionState?.(
-        Number.isFinite(current.duration) &&
-          current.duration > 0 &&
-          Number.isFinite(current.position)
-          ? {
-              ...current,
-              playbackRate:
-                playback.state.playbackRate > 0
-                  ? playback.state.playbackRate
-                  : 1,
-            }
-          : undefined,
-      );
-    } catch {}
+    const valid =
+      Number.isFinite(current.duration) &&
+      current.duration > 0 &&
+      Number.isFinite(current.position);
+    if (!valid) {
+      if (!lastPosition || lastPosition.valid) {
+        try {
+          session.setPositionState?.(undefined);
+        } catch {}
+        lastPosition = { valid: false };
+      }
+      return;
+    }
+    const playbackRate =
+      playback.state.playbackRate > 0 ? playback.state.playbackRate : 1;
+    const now = performance.now();
+    // OS MediaSession interpolates position while playing; only publish on
+    // state/rate/duration changes or seeks/stalls (>0.5s drift).
+    const shouldPublishPosition =
+      !lastPosition?.valid ||
+      lastPosition.playing !== playing ||
+      lastPosition.duration !== current.duration ||
+      lastPosition.playbackRate !== playbackRate ||
+      (playing
+        ? Math.abs(
+            current.position -
+              (lastPosition.position +
+                ((now - lastPosition.updatedAt) / 1000) *
+                  lastPosition.playbackRate),
+          ) >= 0.5
+        : Math.abs(current.position - lastPosition.position) >= 0.05);
+    if (shouldPublishPosition) {
+      try {
+        session.setPositionState?.({
+          ...current,
+          playbackRate,
+        });
+      } catch {}
+      lastPosition = {
+        valid: true,
+        duration: current.duration,
+        position: current.position,
+        playbackRate,
+        playing,
+        updatedAt: now,
+      };
+    }
   };
   return { refresh, dispose: clear };
 }

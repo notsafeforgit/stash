@@ -112,21 +112,32 @@ export function PositionScrubber({
     setDragTime(time);
     onScrubChange?.(time);
   };
-  const pointerRatio = (event: React.PointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+  const dragRectRef = useRef<DOMRect | null>(null);
+  const pointerRatio = (
+    event: React.PointerEvent<HTMLDivElement>,
+    refreshRect = false,
+  ) => {
+    const rect =
+      !refreshRect && dragRectRef.current && dragRectRef.current.width > 0
+        ? dragRectRef.current
+        : event.currentTarget.getBoundingClientRect();
+    if (refreshRect && rect.width > 0) dragRectRef.current = rect;
     const ratio = (event.clientX - rect.left) / Math.max(1, rect.width);
     return Math.max(0, Math.min(1, ratio));
   };
-  const position = (event: React.PointerEvent<HTMLDivElement>) => {
+  const positionFromRatio = (ratio: number) => {
     const visibleRange = touchScrub.current?.range ?? {
       start: 0,
       end: duration,
     };
     return clamp(
-      visibleRange.start +
-        pointerRatio(event) * (visibleRange.end - visibleRange.start),
+      visibleRange.start + ratio * (visibleRange.end - visibleRange.start),
     );
   };
+  const position = (
+    event: React.PointerEvent<HTMLDivElement>,
+    refreshRect = false,
+  ) => positionFromRatio(pointerRatio(event, refreshRect));
   const crossAxisOffset = (event: React.PointerEvent<HTMLDivElement>) =>
     event.clientY - origin.current.y;
   const clearDwell = useCallback(() => {
@@ -186,6 +197,7 @@ export function PositionScrubber({
   }, [scheduleDwell, clearDwell]);
   const finish = () => {
     clearDwell();
+    dragRectRef.current = null;
     touchScrub.current = null;
     setPrecisionRange(null);
     pointer.current = null;
@@ -243,12 +255,13 @@ export function PositionScrubber({
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
         onPreviewChange?.(true);
-        change(position(event));
+        const downRatio = pointerRatio(event, true);
+        change(positionFromRatio(downRatio));
         if (event.pointerType === "touch") {
           touchScrub.current = {
             point: { x: event.clientX, y: event.clientY },
             dwellOrigin: { x: event.clientX, y: event.clientY },
-            ratio: pointerRatio(event),
+            ratio: downRatio,
             range: { start: 0, end: duration },
           };
           scheduleDwell();
@@ -274,7 +287,8 @@ export function PositionScrubber({
           crossAxisPan?.onDrag(crossAxisOffset(event));
           return;
         }
-        const next = position(event);
+        const moveRatio = pointerRatio(event);
+        const next = positionFromRatio(moveRatio);
         change(next);
         const wasPreviewing = previewing.current;
         // A tap retains uninterrupted playback. An actual drag or stationary
@@ -288,7 +302,7 @@ export function PositionScrubber({
         const touch = touchScrub.current;
         if (touch) {
           touch.point = { x: event.clientX, y: event.clientY };
-          touch.ratio = pointerRatio(event);
+          touch.ratio = moveRatio;
           const zoom = duration / (touch.range.end - touch.range.start);
           // Allow less jitter as the timeline magnifies: 4 px at full scale,
           // 2 px at 4x, and 1 px from 16x onward. Fine adjustments must reset
@@ -423,8 +437,10 @@ export function PositionScrubber({
           })}
         <div
           data-position-scrubber-progress
-          className="absolute inset-y-0 left-0 rounded-sm bg-white"
-          style={{ width: `${progress * 100}%` }}
+          className="absolute inset-y-0 left-0 w-full origin-left rounded-sm bg-white"
+          style={{
+            transform: `scaleX(${Math.max(0, Math.min(1, progress))})`,
+          }}
         />
         <div
           className="pointer-events-none absolute bottom-[calc(100%+2px)] transition-[left,width] duration-150 motion-reduce:transition-none"
@@ -436,10 +452,16 @@ export function PositionScrubber({
           {markers}
         </div>
         <div
-          data-position-scrubber-thumb
-          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 transition-opacity group-hover/scrubber:opacity-100 group-focus-visible/scrubber:opacity-100 group-data-[dragging]/scrubber:opacity-100"
-          style={{ left: `${progress * 100}%` }}
-        />
+          className="pointer-events-none absolute inset-0"
+          style={{
+            transform: `translateX(${Math.max(0, Math.min(1, progress)) * 100}%)`,
+          }}
+        >
+          <div
+            data-position-scrubber-thumb
+            className="absolute left-0 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 transition-opacity group-hover/scrubber:opacity-100 group-focus-visible/scrubber:opacity-100 group-data-[dragging]/scrubber:opacity-100"
+          />
+        </div>
         {clipBoundsEdit && duration > 0 && (
           <>
             {clipBoundsEdit.start != null && (

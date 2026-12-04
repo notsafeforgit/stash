@@ -1,15 +1,22 @@
 import { useEffect, useRef } from "react";
 import { createPreparedScrubPreview } from "./prepared-scrub-preview";
 
+export interface ScrubTimeChannel {
+  read: () => number | null;
+  subscribe: (listener: (time: number | null) => void) => () => void;
+}
+
 /** A passive surface in the normal zoom layer, outside the main media store. */
 export function SceneScrubPreview({
   sceneId,
   source,
   keyframes,
   time,
+  channel,
   start,
   end,
   offset,
+  backgroundPrepare = true,
   onFailure,
   onReady,
 }: {
@@ -17,10 +24,13 @@ export function SceneScrubPreview({
   source: string;
   /** Keyframe index, still and batch endpoints; null leaves stills off. */
   keyframes: { index: string; still: string; batch: string } | null;
-  time: number | null;
+  time?: number | null;
+  /** Imperative scrub-time subscription so pointermove never re-renders ScenePlayer. */
+  channel?: ScrubTimeChannel;
   start: number;
   end: number;
   offset: number;
+  backgroundPrepare?: boolean;
   onFailure: () => void;
   onReady: (time: number | null) => void;
 }) {
@@ -46,10 +56,21 @@ export function SceneScrubPreview({
       start,
       end,
       offset,
+      backgroundPrepare,
       onFailure,
       onReady,
     });
     controllerRef.current = controller;
+    if (channel) {
+      const current = channel.read();
+      if (current !== null) controller.preview(current);
+      const unsubscribe = channel.subscribe((next) => controller.preview(next));
+      return () => {
+        unsubscribe();
+        controllerRef.current = null;
+        controller.dispose();
+      };
+    }
     return () => {
       controllerRef.current = null;
       controller.dispose();
@@ -63,6 +84,8 @@ export function SceneScrubPreview({
     start,
     end,
     offset,
+    backgroundPrepare,
+    channel,
     onFailure,
     onReady,
   ]);
@@ -70,8 +93,10 @@ export function SceneScrubPreview({
   // pointer is still at the same timestamp; pass that timestamp to the new one.
   // biome-ignore lint/correctness/useExhaustiveDependencies: synchronize the replacement controller
   useEffect(() => {
-    controllerRef.current?.preview(time);
+    if (channel) return;
+    controllerRef.current?.preview(time ?? null);
   }, [
+    channel,
     time,
     sceneId,
     source,
@@ -81,6 +106,7 @@ export function SceneScrubPreview({
     start,
     end,
     offset,
+    backgroundPrepare,
     onFailure,
     onReady,
   ]);

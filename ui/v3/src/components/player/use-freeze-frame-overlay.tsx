@@ -24,6 +24,8 @@ interface UseFreezeFrameOverlayArgs {
    *  captures don't reallocate the GPU texture. */
   fileWidth: number | undefined;
   fileHeight: number | undefined;
+  /** Skip idle pre-allocation (e.g. for direct streams that rarely swap engines). */
+  skipIdleWarm?: boolean;
 }
 
 interface UseFreezeFrameOverlayResult {
@@ -49,6 +51,7 @@ export function useFreezeFrameOverlay({
   rootRef,
   fileWidth,
   fileHeight,
+  skipIdleWarm = false,
 }: UseFreezeFrameOverlayArgs): UseFreezeFrameOverlayResult {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const preparedRef = useRef<HTMLCanvasElement | null>(null);
@@ -190,6 +193,7 @@ export function useFreezeFrameOverlay({
   // Wait for playable data and a paint, then warm during idle time. The capture
   // path above remains ready if the user changes source before this runs.
   useEffect(() => {
+    if (skipIdleWarm) return;
     const video = rootRef.current?.querySelector("video");
     if (!video) return;
     let frame: number | undefined;
@@ -215,10 +219,21 @@ export function useFreezeFrameOverlay({
       if (idle !== undefined) window.cancelIdleCallback(idle);
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [rootRef, prepareCanvas]);
+  }, [rootRef, prepareCanvas, skipIdleWarm]);
 
-  // Invalidate pending exports as well as revoking the current poster.
-  useEffect(() => clear, [clear]);
+  // Invalidate pending exports, revoke poster, and release GPU canvas backing store.
+  useEffect(
+    () => () => {
+      clear();
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+        preparedRef.current = null;
+      }
+    },
+    [clear],
+  );
 
   const canvasElement = useMemo(
     () => (

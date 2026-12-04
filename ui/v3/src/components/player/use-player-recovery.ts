@@ -88,13 +88,16 @@ export function usePlayerRecovery({
       video.addEventListener("seeking", onSeeking);
     };
 
-    const current = root.querySelector("video");
+    const findVideo = () =>
+      root.querySelector("video[data-playback-video]") ??
+      root.querySelector("video");
+    const current = findVideo();
     if (current instanceof HTMLVideoElement) attach(current);
 
     // Cover a late media attachment while retaining the same element through
     // normal source changes.
     const observer = new MutationObserver(() => {
-      const next = root.querySelector("video");
+      const next = findVideo();
       if (next instanceof HTMLVideoElement && next !== attachedVideo) {
         attach(next);
       } else if (!next && attachedVideo) {
@@ -279,15 +282,21 @@ export function usePlayerRecovery({
       }
       const timeStalledMs = now - lastProgressAt;
       // Browsers may stop presenting an offscreen video while its audio
-      // continues. Only diagnose the picture when it can be seen.
-      const bounds = v.getBoundingClientRect();
-      const visible =
-        bounds.width > 0 &&
-        bounds.height > 0 &&
-        bounds.bottom > 0 &&
-        bounds.right > 0 &&
-        bounds.top < window.innerHeight &&
-        bounds.left < window.innerWidth;
+      // continues. Only diagnose the picture when it can be seen. Use
+      // IntersectionObserver in browsers to avoid forcing layout every second.
+      let visible: boolean;
+      if (observedVisibility !== null) {
+        visible = observedVisibility;
+      } else {
+        const bounds = v.getBoundingClientRect();
+        visible =
+          bounds.width > 0 &&
+          bounds.height > 0 &&
+          bounds.bottom > 0 &&
+          bounds.right > 0 &&
+          bounds.top < window.innerHeight &&
+          bounds.left < window.innerWidth;
+      }
       const externalPresentation =
         isIOSNativeFullscreen(v) ||
         document.pictureInPictureElement === v ||
@@ -315,12 +324,23 @@ export function usePlayerRecovery({
       forceRemountAtRef.current(sceneTime);
     }, CHECK_INTERVAL_MS);
 
+    let observedVisibility: boolean | null = null;
+    const visibilityObserver =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver((entries) => {
+            const entry = entries[entries.length - 1];
+            if (entry) observedVisibility = entry.isIntersecting;
+          })
+        : null;
+
     const attach = (video: HTMLVideoElement) => {
       if (attachedVideo === video) return;
       if (attachedVideo) detach(attachedVideo);
       attachedVideo = video;
       armed = false;
       usesFrameCallbacks = false;
+      observedVisibility = null;
+      visibilityObserver?.observe(video);
       video.addEventListener("loadstart", onLoadStart);
       video.addEventListener("playing", onPlaying);
       video.addEventListener("play", onPlay);
@@ -330,6 +350,8 @@ export function usePlayerRecovery({
       observeNextFrame(video);
     };
     const detach = (video: HTMLVideoElement) => {
+      visibilityObserver?.unobserve(video);
+      observedVisibility = null;
       cancelFrame(video);
       video.removeEventListener("loadstart", onLoadStart);
       video.removeEventListener("playing", onPlaying);
@@ -338,11 +360,14 @@ export function usePlayerRecovery({
       video.removeEventListener("seeking", onSeeking);
     };
 
-    const current = root.querySelector("video");
+    const findVideo = () =>
+      root.querySelector("video[data-playback-video]") ??
+      root.querySelector("video");
+    const current = findVideo();
     if (current instanceof HTMLVideoElement) attach(current);
 
     const observer = new MutationObserver(() => {
-      const next = root.querySelector("video");
+      const next = findVideo();
       if (next instanceof HTMLVideoElement && next !== attachedVideo) {
         attach(next);
       } else if (!next && attachedVideo) {
@@ -370,6 +395,7 @@ export function usePlayerRecovery({
 
     return () => {
       observer.disconnect();
+      visibilityObserver?.disconnect();
       clearInterval(intervalId);
       document.removeEventListener("visibilitychange", onVisibility);
       if (attachedVideo) detach(attachedVideo);

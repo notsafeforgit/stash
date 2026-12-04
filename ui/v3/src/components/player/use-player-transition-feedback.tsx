@@ -15,12 +15,14 @@ export function usePlayerTransitionFeedback({
   fileHeight,
   playbackKey,
   sourceKey,
+  skipIdleCanvasWarm = false,
 }: {
   rootRef: RefObject<HTMLDivElement | null>;
   fileWidth: number | undefined;
   fileHeight: number | undefined;
   playbackKey: string;
   sourceKey: string | undefined;
+  skipIdleCanvasWarm?: boolean;
 }) {
   const [reloading, setReloadingRaw] = useState(false);
   // Hold the dim+spinner visible for a minimum window after a source
@@ -86,6 +88,7 @@ export function usePlayerTransitionFeedback({
     rootRef,
     fileWidth,
     fileHeight,
+    skipIdleWarm: skipIdleCanvasWarm,
   });
 
   // Replaces `beginSourceRemount` from the original variant. With an

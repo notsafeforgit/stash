@@ -24,7 +24,7 @@ import {
 import { useCommittedRef } from "@/hooks/use-committed-ref";
 import type { PlayerQuality } from "@/core/player-quality";
 import type { VideoPlayerStore } from "@videojs/react";
-import { useConfigurationContextOptional } from "src/hooks/config";
+import { useConfigurationContextOptional } from "src/hooks/config-context";
 import { isIOS, type PlayerSource } from "./player-utils";
 import {
   hlsStreamTypeName,
@@ -41,6 +41,7 @@ import { getHlsEngine, flushAndRestartAt, suspendHlsBuffering } from "./hls";
 import { isTimeBuffered, readTimeRanges } from "./buffered-ranges";
 import { createBufferedSeekPreview } from "./buffered-seek-preview";
 import { scrubKeyframeURLs, scrubStreamURL } from "./scrub-stream";
+import type { ScrubTimeChannel } from "./scene-scrub-preview";
 import {
   computeInitialResume,
   filterSources,
@@ -139,7 +140,8 @@ interface UseScenePlayerSourcesResult {
   scrubSource: string | null;
   /** Keyframe still endpoints, under the same access rule as `scrubSource`. */
   scrubKeyframes: { index: string; still: string; batch: string } | null;
-  scrubTime: number | null;
+  scrubActive: boolean;
+  scrubChannel: ScrubTimeChannel;
   scrubPreviewPending: boolean;
   handleScrubReady: (time: number | null) => void;
   handleScrubFailure: () => void;
@@ -210,14 +212,48 @@ export function useScenePlayerSources({
   allowAutoplay,
   clipRange,
 }: UseScenePlayerSourcesArgs): UseScenePlayerSourcesResult {
-  const [scrubTime, setScrubTime] = useState<number | null>(null);
-  const [scrubReadyTime, handleScrubReady] = useState<number | null>(null);
-  const [seekPreview] = useState(() =>
-    createBufferedSeekPreview(() => {
-      setScrubTime(null);
-      handleScrubReady(null);
-    }),
-  );
+  const [scrubActive, setScrubActive] = useState(false);
+  const [scrubPending, setScrubPending] = useState(false);
+  const [{ scrubChannel, publishScrubTime, handleScrubReady, seekPreview }] =
+    useState(() => {
+      const state = {
+        time: null as number | null,
+        readyTime: null as number | null,
+        listeners: new Set<(time: number | null) => void>(),
+      };
+      const channel: ScrubTimeChannel = {
+        read: () => state.time,
+        subscribe: (listener) => {
+          state.listeners.add(listener);
+          return () => {
+            state.listeners.delete(listener);
+          };
+        },
+      };
+      const publish = (next: number | null) => {
+        if (state.time === next) return;
+        const wasActive = state.time !== null;
+        state.time = next;
+        if (next === null) state.readyTime = null;
+        const isActive = next !== null;
+        if (wasActive !== isActive) setScrubActive(isActive);
+        setScrubPending(isActive && state.readyTime !== next);
+        for (const listener of state.listeners) listener(next);
+      };
+      const handleReady = (ready: number | null) => {
+        state.readyTime = ready;
+        setScrubPending(state.time !== null && state.readyTime !== state.time);
+      };
+      const preview = createBufferedSeekPreview(() => {
+        publish(null);
+      });
+      return {
+        scrubChannel: channel,
+        publishScrubTime: publish,
+        handleScrubReady: handleReady,
+        seekPreview: preview,
+      };
+    });
   const [failedScrubKey, setFailedScrubKey] = useState<string | null>(null);
   const handleScrubFailure = useCallback(
     () => setFailedScrubKey(playbackKey),
@@ -437,6 +473,7 @@ export function useScenePlayerSources({
     fileHeight,
     playbackKey,
     sourceKey: finalSrc,
+    skipIdleCanvasWarm: isDirectStreamSrc(activeSrc),
   });
 
   // Every source reload begins here. `currentLoadRef` publishes a new load
@@ -786,7 +823,7 @@ export function useScenePlayerSources({
         // small preview stream so crossing buffer edges cannot flicker.
         const external =
           !!scrubSource &&
-          (scrubTime !== null ||
+          (scrubChannel.read() !== null ||
             !isTimeBuffered(
               target - offsetStart,
               readTimeRanges(video.buffered),
@@ -797,13 +834,14 @@ export function useScenePlayerSources({
           () => suspendHlsBuffering(mediaRef.current),
           external,
         );
-        if (external && seekPreview.isActive()) setScrubTime(target);
+        if (external && seekPreview.isActive()) publishScrubTime(target);
       }
     },
     [
       seekPreview,
+      scrubChannel,
       scrubSource,
-      scrubTime,
+      publishScrubTime,
       performSeek,
       offsetStart,
       clipRange,
@@ -914,7 +952,7 @@ export function useScenePlayerSources({
 
   usePlayerLoadTimeout({
     load,
-    pending: reloading && !!finalSrc && readyLoad !== load && !loadFailed,
+    pending: !suspended && !!finalSrc && readyLoad !== load && !loadFailed,
     onTimeout: () => {
       if (!loadRetryAttemptedRef.current) {
         loadRetryAttemptedRef.current = true;
@@ -1026,6 +1064,7 @@ export function useScenePlayerSources({
         fileDuration != null && fileDuration > 0 ? fileDuration : Infinity;
       const sceneTarget = Math.min(Math.max(0, pending.seekTo), max);
       const mediaTarget = Math.max(0, sceneTarget - offsetStart);
+      if (Math.abs(e.currentTarget.currentTime - mediaTarget) < 0.05) return;
       try {
         e.currentTarget.currentTime = mediaTarget;
       } catch {
@@ -1173,9 +1212,9 @@ export function useScenePlayerSources({
   return {
     scrubSource,
     scrubKeyframes,
-    scrubTime,
-    scrubPreviewPending:
-      !!scrubSource && scrubTime !== null && scrubReadyTime !== scrubTime,
+    scrubActive,
+    scrubChannel,
+    scrubPreviewPending: !!scrubSource && scrubPending,
     handleScrubReady,
     handleScrubFailure,
     sources,

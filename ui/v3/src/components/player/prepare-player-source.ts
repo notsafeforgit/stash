@@ -71,10 +71,13 @@ async function prepareHls(
   await Promise.all(
     tracks.map(async (track) => {
       if (track.kind !== "media") throw new Error("Unexpected nested playlist");
-      // Request the actual starting segment first. An init-only request would
-      // start the server encoder at scene-time zero instead of this clip.
-      for (const segment of track.segments) await download(segment);
-      if (track.init) await download(track.init);
+      // Request the actual starting segment first so the server encoder starts
+      // at the clip offset, then fetch any remaining segment and init in parallel.
+      const [first, ...rest] = track.segments;
+      if (first) await download(first);
+      const parallel: Promise<void>[] = rest.map(download);
+      if (track.init) parallel.push(download(track.init));
+      await Promise.all(parallel);
     }),
   );
   return { dispose: () => {} };
@@ -108,13 +111,16 @@ function prepareDirect(
     };
     signal.addEventListener("abort", abort, { once: true });
     video.onloadedmetadata = () => {
-      if (position > 0) video.currentTime = position;
+      if (position > 0 && Math.abs(video.currentTime - position) >= 0.05) {
+        video.currentTime = position;
+      }
     };
     video.oncanplay = () => {
-      // Hold the prepared frame without playing, audio, activity tracking,
-      // or the full shared-player component tree for every nearby item.
-      video.preload = "metadata";
-      resolve({ dispose });
+      // Once initial bytes and moov metadata are warm in the browser cache,
+      // immediately release the detached <video> element so we never hold
+      // multiple idle hardware decoders (VAAPI/VideoToolbox/MediaCodec).
+      dispose();
+      resolve({ dispose: () => {} });
     };
     video.onerror = () => {
       dispose();

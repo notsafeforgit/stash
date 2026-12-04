@@ -8,13 +8,13 @@
  * Range markers that overlap are pushed to successive layers via the MWIS
  * algorithm so they never visually collide.
  */
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "src/components/ui/tooltip";
-import { useConfigurationContextOptional } from "src/hooks/config";
+import { useConfigurationContextOptional } from "src/hooks/config-context";
 import type { IMarker } from "./player-utils";
 import { computeTagColors, findMWIS } from "./player-utils";
 
@@ -30,7 +30,10 @@ interface PlayerMarkersProps {
 const LAYER_HEIGHT_PX = 9;
 const DOT_R = 3; // half-width of dot in px
 
-export function PlayerMarkers({ markers, duration }: PlayerMarkersProps) {
+export const PlayerMarkers = memo(function PlayerMarkers({
+  markers,
+  duration,
+}: PlayerMarkersProps) {
   // Honor the "Show range markers" UI setting (default on). When off,
   // every marker collapses to a dot at its start time.
   const ctx = useConfigurationContextOptional();
@@ -118,4 +121,4 @@ export function PlayerMarkers({ markers, duration }: PlayerMarkersProps) {
       })}
     </>
   );
-}
+});

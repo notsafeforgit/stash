@@ -40,6 +40,13 @@ export const SceneVideo = memo(function SceneVideo({
           // A resumed clip must load at its playhead, while its URL keeps the
           // entire clip seekable. Standalone sources can still use URL hints.
           startPosition: startPosition ?? parseStartPosition(src),
+          // Stash serves VOD playlists; disable LL-HLS part scheduling and
+          // prefetch the initial fragment as soon as the playlist parses.
+          lowLatencyMode: false,
+          startFragPrefetch: true,
+          // Align hls.js engine selection with getActiveMSE() and
+          // suspendHlsBuffering() on macOS/iOS Safari 17+.
+          preferManagedMediaSource: true,
           // hls.js otherwise retains the entire played portion of a VOD.
           // At 4K this can accumulate hundreds of MB before Safari evicts it.
           // Keep a small rewind window and enough ahead for MMS quota cycles.

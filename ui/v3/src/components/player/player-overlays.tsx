@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { FormattedMessage } from "react-intl";
 import type { CreatePlayerResult, VideoPlayerStore } from "@videojs/react";
+import { useCommittedRef } from "@/hooks/use-committed-ref";
 
 type PlayerInstance = CreatePlayerResult<VideoPlayerStore>;
 
@@ -67,6 +68,26 @@ export function PlayerNoFileOverlay() {
 // the underlying paint is still on frame 0, producing a brief flash
 // of the scene's first frame in the marker lightbox.
 
+function PlayerPosterRevealWatcher({
+  Player,
+  minMediaTime,
+  ready,
+  onReveal,
+}: {
+  Player: PlayerInstance;
+  minMediaTime: number;
+  ready: boolean;
+  onReveal: () => void;
+}) {
+  const canReveal = Player.usePlayer(
+    (s) => ready && s.started && !s.seeking && s.currentTime >= minMediaTime,
+  );
+  useEffect(() => {
+    if (canReveal) onReveal();
+  }, [canReveal, onReveal]);
+  return null;
+}
+
 export function PlayerPoster({
   Player,
   src,
@@ -82,23 +103,26 @@ export function PlayerPoster({
   minMediaTime?: number;
   ready?: boolean;
 }) {
-  const started = Player.usePlayer((s) => s.started);
-  const currentTime = Player.usePlayer((s) => s.currentTime);
-  const seeking = Player.usePlayer((s) => s.seeking);
   const [revealed, setRevealed] = useState(false);
-  useEffect(() => {
-    if (ready && started && !seeking && currentTime >= minMediaTime)
-      setRevealed(true);
-  }, [ready, started, seeking, currentTime, minMediaTime]);
-  if ((!src && !previewImage) || revealed || hide) return null;
+  if (revealed) return null;
   return (
-    <PreviewImage
-      src={src}
-      preview={previewImage}
-      className="absolute inset-0 w-full h-full object-contain pointer-events-none"
-      style={{ zIndex: 0 }}
-      alt=""
-    />
+    <>
+      <PlayerPosterRevealWatcher
+        Player={Player}
+        minMediaTime={minMediaTime}
+        ready={ready}
+        onReveal={() => setRevealed(true)}
+      />
+      {(src || previewImage) && !hide && (
+        <PreviewImage
+          src={src}
+          preview={previewImage}
+          className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+          style={{ zIndex: 0 }}
+          alt=""
+        />
+      )}
+    </>
   );
 }
 
@@ -288,38 +312,57 @@ export function PlaybackRangeEffect({
    *  may fire repeatedly. */
   onClipResume?: () => void;
 }) {
-  const currentTime = Player.usePlayer((s) => s.currentTime);
-  const trueTime = offsetStart + currentTime;
-  const ended = Player.usePlayer((s) => s.ended);
-  const firedRef = useRef(false);
-  useEffect(() => {
-    // Encoded clip duration may end just before the requested boundary.
-    // This effect is the sole completion owner for both that EOF and an
-    // in-file marker boundary, so a final timeupdate + ended advances once.
-    if (!ended && trueTime < end) {
-      firedRef.current = false;
-      onClipResume?.();
-      return;
-    }
-    if (firedRef.current) return;
-    firedRef.current = true;
-    if (loopEnabled) {
-      onLoop(start);
-    } else if (onAdvance) {
-      onAdvance();
-    } else {
-      onStop?.();
-    }
-  }, [
-    trueTime,
-    ended,
-    end,
+  const store = Player.usePlayer();
+  const latest = useCommittedRef({
     start,
+    end,
+    offsetStart,
     loopEnabled,
     onLoop,
     onAdvance,
     onStop,
     onClipResume,
-  ]);
+  });
+  const firedRef = useRef(false);
+  const insideRef = useRef(false);
+  const checkRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const check = () => {
+      const options = latest.current;
+      const state = store.state;
+      const trueTime = options.offsetStart + state.currentTime;
+      // Encoded clip duration may end just before the requested boundary.
+      // This effect is the sole completion owner for both that EOF and an
+      // in-file marker boundary, so a final timeupdate + ended advances once.
+      if (!state.ended && trueTime < options.end) {
+        firedRef.current = false;
+        if (!insideRef.current) {
+          insideRef.current = true;
+          options.onClipResume?.();
+        }
+        return;
+      }
+      insideRef.current = false;
+      if (firedRef.current) return;
+      firedRef.current = true;
+      if (options.loopEnabled) {
+        options.onLoop(options.start);
+      } else if (options.onAdvance) {
+        options.onAdvance();
+      } else {
+        options.onStop?.();
+      }
+    };
+    checkRef.current = check;
+    const unsubscribe = store.subscribe(check);
+    check();
+    return () => {
+      checkRef.current = () => {};
+      unsubscribe();
+    };
+  }, [store, latest]);
+  useEffect(() => {
+    checkRef.current();
+  }, [start, end, offsetStart, loopEnabled]);
   return null;
 }

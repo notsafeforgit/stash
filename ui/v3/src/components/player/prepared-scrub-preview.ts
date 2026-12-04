@@ -71,6 +71,7 @@ export function createPreparedScrubPreview({
   offset,
   onFailure,
   onReady,
+  backgroundPrepare = true,
 }: {
   surface: HTMLDivElement;
   sceneId: string;
@@ -83,6 +84,9 @@ export function createPreparedScrubPreview({
   onFailure: () => void;
   /** The exact requested target is decoded, or null when unavailable. */
   onReady: (time: number | null) => void;
+  /** When false, skip proactive background keyframe extraction until the user
+   *  explicitly scrubs (e.g. TV channel-surfing mode). */
+  backgroundPrepare?: boolean;
 }) {
   const cache = new ScrubFrameCache();
   const image = document.createElement("img");
@@ -273,9 +277,16 @@ export function createPreparedScrubPreview({
         recordScrubTiming(tier, performance.now() - requestedAt);
       }
     };
-    image.onload = show;
+    const reveal = () => {
+      if (typeof image.decode === "function") {
+        void image.decode().then(show, show);
+      } else {
+        show();
+      }
+    };
+    image.onload = reveal;
     if (image.src !== frame.url) image.src = frame.url;
-    if (image.complete && image.naturalWidth > 0) show();
+    if (image.complete && image.naturalWidth > 0) reveal();
   };
   /** Shows the target's keyframe, or the nearest prepared still meanwhile.
    * Neither counts as the requested frame for the precision dwell. */
@@ -639,6 +650,19 @@ export function createPreparedScrubPreview({
       clear();
       return;
     }
+    if (!backgroundPrepare) return;
+    // Skip redundant DOM/buffer checks once all planned background stills are done.
+    const backgroundComplete =
+      (index &&
+        batchesAvailable &&
+        plan !== null &&
+        planIndex >= plan.length &&
+        countBatches(true) === 0) ||
+      (!batchesAvailable &&
+        samples !== null &&
+        sampleIndex >= samples.length &&
+        countRequests(true) === 0);
+    if (backgroundComplete) return;
     const ranges = main ? readTimeRanges(main.buffered) : [];
     const position = main?.currentTime ?? 0;
     const ahead =
@@ -679,10 +703,18 @@ export function createPreparedScrubPreview({
     if (document.hidden) clear();
   };
   document.addEventListener("visibilitychange", hidden);
-  const interval = setInterval(tick, 500);
+  let interval: ReturnType<typeof setInterval> | undefined = backgroundPrepare
+    ? setInterval(tick, 500)
+    : undefined;
+  const ensureInterval = () => {
+    if (interval === undefined && !disposed) {
+      interval = setInterval(tick, 500);
+    }
+  };
 
   return {
     preview(time: number | null) {
+      if (time !== null) ensureInterval();
       const previous = target;
       if (time !== target) {
         onReady(null);

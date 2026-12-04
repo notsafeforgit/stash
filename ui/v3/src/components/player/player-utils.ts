@@ -376,6 +376,26 @@ function prewarmCodecCacheSync(
   const codecs = audioSpec ? `${videoSpec},${audioSpec}` : videoSpec;
   if (!ms.isTypeSupported(`video/mp4; codecs="${codecs}"`)) {
     codecProbeCache.set(key, false);
+  } else if (!videoSpec.startsWith("av01")) {
+    // Non-AV1 MSE support is authoritative (AV1 on M1/M2 macOS Safari
+    // over-reports via isTypeSupported and still needs MediaCapabilities).
+    codecProbeCache.set(key, true);
+  }
+}
+
+let commonCodecsPrewarmed = false;
+
+/** Eagerly warm MediaCapabilities probes for common video/audio pairs (including
+ *  AV1) so the first ScenePlayer render selects zero-CPU fMP4 remux immediately
+ *  instead of falling back to full server-side HLS transcoding. */
+export function prewarmCommonCodecs(): void {
+  if (commonCodecsPrewarmed || typeof window === "undefined") return;
+  commonCodecsPrewarmed = true;
+  for (const video of ["h264", "hevc", "av1"] as const) {
+    for (const audio of [undefined, "aac", "opus"] as const) {
+      prewarmCodecCacheSync(video, audio);
+      void probeCodecsDecodableInMp4(video, audio);
+    }
   }
 }
 

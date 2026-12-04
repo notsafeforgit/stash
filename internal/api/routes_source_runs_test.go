@@ -188,7 +188,11 @@ func TestSourceRunHTTPScopedOwnershipAndLateEvidence(t *testing.T) {
 	require.Equal(t, http.StatusConflict, request(admin, http.MethodPost, metadataPath, "", metadataUpgrade).Code)
 	metadataUpgrade.Kind = "media.verify"
 	require.Equal(t, http.StatusBadRequest, request(admin, http.MethodPost, metadataPath, "", metadataUpgrade).Code)
-	w = request(admin, http.MethodPost, "/api/v3/ingest-admin/runs/"+run.UUID+"/review", "", map[string]any{"action": "cancel", "expected_revision": run.Revision})
+	reviewPath := "/api/v3/ingest-admin/runs/" + run.UUID + "/review"
+	require.Equal(t, http.StatusBadRequest, request(admin, http.MethodPost, reviewPath, "", map[string]any{"action": "cancel", "expected_revision": run.Revision, "credentials_repaired": true}).Code)
+	require.Equal(t, http.StatusConflict, request(admin, http.MethodPost, reviewPath, "", map[string]any{"action": "retry", "expected_revision": run.Revision, "credentials_repaired": true}).Code,
+		"only a run waiting on a missing or private account can be rechecked early")
+	w = request(admin, http.MethodPost, reviewPath, "", map[string]any{"action": "cancel", "expected_revision": run.Revision})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"state":"cancelled"`)
 }

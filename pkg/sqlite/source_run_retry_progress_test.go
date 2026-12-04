@@ -175,3 +175,62 @@ func TestSourceRunMissingProfileRechecksMonthlyAndPrivateProfileDaily(t *testing
 		})
 	}
 }
+
+func TestSourceRunRecheckAccountAfterCredentialRepair(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		wait time.Duration
+	}{{"not_found", 30 * 24 * time.Hour}, {"access_denied", 24 * time.Hour}} {
+		t.Run(tc.code, func(t *testing.T) {
+			f := newSourceRunFixture(t)
+			run := f.claim(t, f.submit(t, f.request()))
+			progress := models.SourceRunProgress{ItemsSeen: 23, FilesCompleted: 23, Cursor: "page-2"}
+			_, err := f.coordinator.Progress(t.Context(), f.token, run.Lease(), progress)
+			require.NoError(t, err)
+			run, err = f.coordinator.Finish(t.Context(), f.token, run.Lease(), models.SourceRunOutcome{State: "retry", ErrorCode: tc.code})
+			require.NoError(t, err)
+			require.Equal(t, "queued", run.State)
+			require.Equal(t, tc.wait, run.AvailableAt.Sub(f.now))
+			recheck := func(revision int64) (*models.SourceRun, error) {
+				var result *models.SourceRun
+				err := f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+					var err error
+					result, err = f.repo.SourceRun.RecheckAccount(ctx, run.UUID, revision, f.now)
+					return err
+				})
+				return result, err
+			}
+			_, err = recheck(run.Revision - 1)
+			require.ErrorIs(t, err, models.ErrSourceRunConflict)
+			ready, err := recheck(run.Revision)
+			require.NoError(t, err)
+			require.Equal(t, "queued", ready.State)
+			require.Equal(t, f.now, ready.AvailableAt)
+			require.Empty(t, ready.ErrorCode)
+			require.Equal(t, run.Pending, ready.Pending)
+			require.Equal(t, progress, ready.Progress)
+			raw := openRawDB(t, f.db.DatabasePath())
+			defer raw.Close()
+			require.EqualValues(t, 1, queryUint(t, raw, "SELECT count(*) FROM source_run_reviews WHERE action='retry'"))
+			require.Nil(t, f.claim(t, ready), "a recheck must keep the target's ordinary cooldown")
+			f.now = f.now.Add(5 * time.Second)
+			active := f.claim(t, ready)
+			require.NotNil(t, active)
+			require.Equal(t, progress, active.Progress)
+		})
+	}
+}
+
+func TestSourceRunRecheckKeepsOrdinaryFailureBackoff(t *testing.T) {
+	f := newSourceRunFixture(t)
+	run := f.claim(t, f.submit(t, f.request()))
+	run, err := f.coordinator.Finish(t.Context(), f.token, run.Lease(), models.SourceRunOutcome{State: "retry", ErrorCode: "extraction_failed"})
+	require.NoError(t, err)
+	require.Equal(t, "queued", run.State)
+	err = f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		_, err := f.repo.SourceRun.RecheckAccount(ctx, run.UUID, run.Revision, f.now)
+		return err
+	})
+	require.ErrorIs(t, err, models.ErrSourceRunConflict)
+	require.Equal(t, run, f.find(t, run.UUID))
+}

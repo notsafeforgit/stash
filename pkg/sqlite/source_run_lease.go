@@ -508,6 +508,17 @@ func (s *SourceRunStore) Recover(ctx context.Context, now time.Time, limit int) 
 }
 
 func (s *SourceRunStore) Review(ctx context.Context, id string, revision int64, action string, now time.Time) (*models.SourceRun, error) {
+	return s.review(ctx, id, revision, action, false, now)
+}
+
+// RecheckAccount retries a queued run now whose website reported its account
+// missing or private, after the owner repaired the credentials that caused the
+// report. Ordinary review never shortens that wait.
+func (s *SourceRunStore) RecheckAccount(ctx context.Context, id string, revision int64, now time.Time) (*models.SourceRun, error) {
+	return s.review(ctx, id, revision, "retry", true, now)
+}
+
+func (s *SourceRunStore) review(ctx context.Context, id string, revision int64, action string, credentialsRepaired bool, now time.Time) (*models.SourceRun, error) {
 	if err := managedArchiveJobWrite(ctx); err != nil {
 		return nil, err
 	}
@@ -526,14 +537,17 @@ func (s *SourceRunStore) Review(ctx context.Context, id string, revision int64, 
 		// recovery deadline. Website failures retain their normal retry wait.
 		capacityRetry := r.State == "queued" && r.ErrorCode == "outbox_capacity"
 		historyRetry := r.State == "deferred" && r.ErrorCode == "source_history_limit"
-		if r.State != "deferred" && !capacityRetry {
+		// Target cooldown and shared site pacing still apply to a recheck.
+		accessRetry := r.State == "queued" && !r.AttachmentRetry &&
+			(missingSourceAccount(r.ErrorCode) || r.ErrorCode == "access_denied")
+		if credentialsRepaired != accessRetry || (r.State != "deferred" && !capacityRetry && !accessRetry) {
 			return nil, models.ErrSourceRunConflict
 		}
 		if _, _, err := sourceRunDefinition(ctx, r); err != nil {
 			return nil, err
 		}
 		available := r.AvailableAt
-		if capacityRetry || historyRetry {
+		if capacityRetry || historyRetry || accessRetry {
 			available = now
 		}
 		_, err = dbWrapper.Exec(ctx, "UPDATE source_runs SET state='queued',failures=0,error_code='',available_at_ms=?,revision=revision+1,updated_at_ms=? WHERE uuid=?", available.UnixMilli(), now.UnixMilli(), id)

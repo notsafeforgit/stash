@@ -195,6 +195,8 @@ type SourceRunReaderWriter interface {
 	Progress(context.Context, SourceRunLease, SourceRunProgress, time.Time) (*SourceRun, error)
 	Finish(context.Context, SourceRunLease, SourceRunOutcome, time.Time) (*SourceRun, error)
 	Review(context.Context, string, int64, string, time.Time) (*SourceRun, error) // retry or cancel
+	// Retry a queued missing/private-account run now, after credentials are repaired.
+	RecheckAccount(context.Context, string, int64, time.Time) (*SourceRun, error)
 	UpgradePolicy(context.Context, SourceRunPolicyUpgradeInput, time.Time) (*SourceRunPolicyUpgrade, error)
 	PolicyUpgrade(context.Context, string) (*SourceRunPolicyUpgrade, error)
 	Consolidate(context.Context, SourceRunConsolidationInput, time.Time) (*SourceRunConsolidation, error)

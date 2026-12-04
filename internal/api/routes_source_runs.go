@@ -199,17 +199,27 @@ func (rs *ingestRoutes) changeRunLease(w http.ResponseWriter, r *http.Request) {
 // Retry/cancel require application authentication, not producer authority.
 func (rs *ingestRoutes) reviewRun(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		ExpectedRevision int64  `json:"expected_revision"`
-		Action           string `json:"action"`
+		ExpectedRevision    int64  `json:"expected_revision"`
+		Action              string `json:"action"`
+		CredentialsRepaired bool   `json:"credentials_repaired"`
 	}
 	if err := readIngestJSON(w, r, 1024, &input); err != nil {
 		ingestError(w, err)
 		return
 	}
+	if input.CredentialsRepaired && input.Action != "retry" {
+		ingestError(w, models.ErrSourceRunInvalid)
+		return
+	}
 	var result *models.SourceRun
 	err := rs.service.Repo.WithTxn(r.Context(), func(ctx context.Context) error {
 		var err error
-		result, err = rs.service.Repo.SourceRun.Review(ctx, chi.URLParam(r, "run"), input.ExpectedRevision, input.Action, time.Now())
+		run := chi.URLParam(r, "run")
+		if input.CredentialsRepaired {
+			result, err = rs.service.Repo.SourceRun.RecheckAccount(ctx, run, input.ExpectedRevision, time.Now())
+		} else {
+			result, err = rs.service.Repo.SourceRun.Review(ctx, run, input.ExpectedRevision, input.Action, time.Now())
+		}
 		return err
 	})
 	sourceRunResponse(w, result, err)

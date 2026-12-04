@@ -1354,11 +1354,18 @@ work. Already captured evidence can still drain through scoped ingestion.
 
 Application-authenticated `POST /api/v3/ingest-admin/runs/<uuid>/review` accepts
 `expected_revision` and `action` (`retry` or `cancel`). Retry reopens a deferred
-run only while its definition is still current, preserving target cooldown.
-A changed definition needs a newly reviewed request. Cancellation invalidates
-ownership; it does not undo source evidence or completed-file jobs. Review
-actions and attempt outcomes remain in the database. Producer tokens cannot
-access this administrative route.
+run only while its definition is still current, preserving target cooldown. A
+changed definition needs a newly reviewed request. Plain retry never shortens a
+website's retry wait. A queued run that the website reported as a missing
+account (`not_found`, `account_not_found`, `account_suspended`,
+`account_deactivated` or `account_unavailable`) waits 30 days, and a private one
+(`access_denied`) a day. If the owner repaired the worker's website credentials
+that caused the report, `retry` with `"credentials_repaired": true` makes that
+run available now. Its progress, target cooldown and shared site pacing remain.
+The flag applies only to such runs, not to file-retry runs. Cancellation
+invalidates ownership; it does not undo source evidence or completed-file jobs.
+Review actions and attempt outcomes remain in the database. Producer tokens
+cannot access this administrative route.
 
 Compatible worker repairs preserve policies from integrations v0.5 onward.
 Exact producer source and downloader revisions remain diagnostic provenance.

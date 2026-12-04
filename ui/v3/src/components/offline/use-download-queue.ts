@@ -510,14 +510,19 @@ export class DownloadQueueStore {
       });
       abort.signal.throwIfAborted();
       let lastCheckpoint = performance.now();
+      let lastUiUpdate = lastCheckpoint;
       const bytes = await writeScene(
         sceneId,
         response.body,
         abort.signal,
         (downloaded) => {
-          this.updateActive({ bytesDownloaded: downloaded });
-          if (performance.now() - lastCheckpoint >= 1000) {
-            lastCheckpoint = performance.now();
+          const now = performance.now();
+          if (now - lastUiUpdate >= 150) {
+            lastUiUpdate = now;
+            this.updateActive({ bytesDownloaded: downloaded });
+          }
+          if (now - lastCheckpoint >= 1000) {
+            lastCheckpoint = now;
             checkpoint = checkpoint
               .then(() => patchEntry(sceneId, { bytes_downloaded: downloaded }))
               .catch((error) => {
@@ -527,6 +532,7 @@ export class DownloadQueueStore {
         },
         startOffset,
       );
+      this.updateActive({ bytesDownloaded: bytes });
       await checkpoint;
       abort.signal.throwIfAborted();
       if (total === null) await checkDownloadProcessing(entry, abort.signal);

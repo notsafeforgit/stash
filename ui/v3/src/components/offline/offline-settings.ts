@@ -10,7 +10,7 @@
  * mobile-PWA primary use case. Desktop users can dial up.
  */
 
-import { StreamingResolutionEnum } from "src/core/generated-graphql";
+import { StreamingResolutionEnum } from "src/core/generated-schema";
 
 export const OFFLINE_MAX_RESOLUTION_KEY = "stash-offline-max-resolution";
 

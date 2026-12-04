@@ -4,7 +4,7 @@ import type {
   BackgroundFetchRegistration,
 } from "@/pwa/background-fetch-types";
 import { joinPlatformURL } from "@/core/platform-url";
-import { StreamingResolutionEnum } from "@/core/generated-graphql";
+import { StreamingResolutionEnum } from "@/core/generated-schema";
 import { downloadQueryString } from "./pick-download-format";
 import { getEntry, patchEntry, type OfflineEntry } from "./offline-db";
 import { getOfflineScope } from "./offline-scope";

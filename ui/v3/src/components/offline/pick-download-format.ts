@@ -37,7 +37,7 @@
  * fit can use codec copy; unknown dimensions cannot establish that they fit.
  */
 
-import { StreamingResolutionEnum } from "src/core/generated-graphql";
+import { StreamingResolutionEnum } from "src/core/generated-schema";
 import { qualityHeight } from "@/core/player-quality";
 
 export type DownloadMode = "copy" | "copy-aac" | "h264" | "hevc" | "av1";

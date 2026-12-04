@@ -132,40 +132,48 @@ export function entryDisplayTitle(entry: OfflineEntry): string {
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
-async function openDB(): Promise<IDBDatabase> {
-  const scope = await getOfflineScope();
+function openDB(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(scope.databaseName, DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) {
-        const store = db.createObjectStore(STORE, { keyPath: "scene_id" });
-        store.createIndex("by_downloaded_at", "downloaded_at");
-        store.createIndex("by_status", "status");
-      }
-      if (!db.objectStoreNames.contains(IMPORTS))
-        db.createObjectStore(IMPORTS, { keyPath: ["source", "sceneId"] });
-      if (!db.objectStoreNames.contains(SETTINGS))
-        db.createObjectStore(SETTINGS);
-    };
-    req.onsuccess = () => {
-      const db = req.result;
-      // If something else (another tab, dev-tools) requests an upgrade,
-      // close this connection so the upgrade can proceed; UI code will
-      // re-open on next call.
-      db.onversionchange = () => {
-        db.close();
-        dbPromise = null;
-      };
-      resolve(db);
-    };
-    req.onerror = () => {
-      dbPromise = null;
-      reject(req.error);
-    };
+  // Assign `dbPromise` synchronously before awaiting `getOfflineScope()` so
+  // concurrent callers during boot share one `indexedDB.open` handle.
+  const pending = getOfflineScope().then(
+    (scope) =>
+      new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open(scope.databaseName, DB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE)) {
+            const store = db.createObjectStore(STORE, { keyPath: "scene_id" });
+            store.createIndex("by_downloaded_at", "downloaded_at");
+            store.createIndex("by_status", "status");
+          }
+          if (!db.objectStoreNames.contains(IMPORTS))
+            db.createObjectStore(IMPORTS, { keyPath: ["source", "sceneId"] });
+          if (!db.objectStoreNames.contains(SETTINGS))
+            db.createObjectStore(SETTINGS);
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          // If something else (another tab, dev-tools) requests an upgrade,
+          // close this connection so the upgrade can proceed; UI code will
+          // re-open on next call.
+          db.onversionchange = () => {
+            db.close();
+            if (dbPromise === pending) dbPromise = null;
+          };
+          resolve(db);
+        };
+        req.onerror = () => {
+          if (dbPromise === pending) dbPromise = null;
+          reject(req.error);
+        };
+      }),
+  );
+  pending.catch(() => {
+    if (dbPromise === pending) dbPromise = null;
   });
-  return dbPromise;
+  dbPromise = pending;
+  return pending;
 }
 
 function txPromise<T = void>(

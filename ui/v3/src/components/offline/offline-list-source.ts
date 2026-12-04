@@ -18,7 +18,7 @@
 
 import { useMemo } from "react";
 import type { ListFilterModel } from "src/models/list-filter/filter";
-import { SortDirectionEnum } from "src/core/generated-graphql";
+import { SortDirectionEnum } from "src/core/generated-schema";
 import type { OfflineEntry } from "./offline-db";
 import type { LocalDataSource } from "src/components/list/entity-list-page";
 

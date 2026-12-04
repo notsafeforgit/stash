@@ -30,6 +30,7 @@ export function createStoredState<T>(
   }
 
   function publish(next: T) {
+    if (Object.is(next, snapshot)) return;
     if (JSON.stringify(next) === JSON.stringify(snapshot)) return;
     snapshot = next;
     for (const notify of listeners) notify();

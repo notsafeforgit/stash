@@ -12,8 +12,6 @@ import { withTimeout } from "@/utils/with-timeout";
 
 import type { ApolloClient } from "@apollo/client";
 import * as React from "react";
-import { useForm } from "@tanstack/react-form";
-import { z } from "zod";
 import { createPluginOperationsAPI } from "./operations-api";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { IntlShape } from "react-intl";
@@ -35,6 +33,7 @@ import {
   recordRoute,
   recordSavedFilterLoadedListener,
 } from "./registry";
+import type { StashPluginForms } from "./forms-exports";
 import type { StashPluginUI } from "./ui-exports";
 import {
   createPluginExpressionsAPI,
@@ -84,12 +83,13 @@ function buildHost(
   intl: IntlShape,
   stage: (registration: () => void) => void,
   ui: StashPluginUI,
+  forms: StashPluginForms,
 ): StashPluginHost {
   return Object.freeze({
     version: HOST_VERSION,
     pluginId,
     react: React,
-    forms: Object.freeze({ useForm, z }),
+    forms,
     operations: createPluginOperationsAPI(apollo, pluginId),
     settings: createPluginSettingsAPI(apollo, pluginId),
     expressions: createPluginExpressionsAPI(apollo),
@@ -171,9 +171,10 @@ export async function registerPlugin(
   try {
     await withTimeout(
       (async () => {
-        const [mod, ui] = await Promise.all([
+        const [mod, ui, { pluginForms }] = await Promise.all([
           importModule(plugin.entry),
           import("./ui-exports"),
+          import("./forms-exports"),
         ]);
         if (!accepting) return;
         const host = buildHost(
@@ -184,6 +185,7 @@ export async function registerPlugin(
             if (accepting) registrations.push(registration);
           },
           ui,
+          pluginForms,
         );
         const register: PluginRegister | undefined =
           mod.default ?? mod.register;
@@ -256,11 +258,28 @@ export async function loadPlugins(
 
   const ordered = applyOrder(pluginsList, order);
 
+  // Kick off ES module downloads in parallel while preserving sequential
+  // `register(host)` execution order and per-plugin timeout/staging semantics.
+  const preloadedModules = new Map<string, Promise<PluginModule>>();
+  for (const p of ordered) {
+    const pending: Promise<PluginModule> = import(/* @vite-ignore */ p.entry);
+    void pending.catch(() => {});
+    preloadedModules.set(p.entry, pending);
+  }
+  void import("./ui-exports").catch(() => {});
+  void import("./forms-exports").catch(() => {});
+
   for (const p of ordered) {
     try {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error("Plugin startup deadline exceeded");
-      await registerPlugin(p, opts, Math.min(PLUGIN_TIMEOUT_MS, remaining));
+      await registerPlugin(
+        p,
+        opts,
+        Math.min(PLUGIN_TIMEOUT_MS, remaining),
+        (entry) =>
+          preloadedModules.get(entry) ?? import(/* @vite-ignore */ entry),
+      );
     } catch (err) {
       console.error(`[stash-plugin:${p.id}] failed to load`, err);
       issues.push({ pluginId: p.id, error: err });

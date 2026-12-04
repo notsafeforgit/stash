@@ -23,7 +23,12 @@ export function collectOfflineAssets(assets: Set<string>): Plugin {
           item.facadeModuleId?.endsWith("/offline.html")
         )
           visit(name);
-        if (/\.(?:css|woff2)$/.test(name)) assets.add(name);
+        if (
+          /\.css$/.test(name) ||
+          (/\.woff2$/.test(name) &&
+            !/(?:cyrillic|latin-ext|vietnamese|greek)/i.test(name))
+        )
+          assets.add(name);
       }
       assets.add("offline.html");
       assets.add("apple-touch-icon.png");

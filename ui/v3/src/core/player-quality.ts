@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { StreamingResolutionEnum } from "./generated-graphql";
+import { StreamingResolutionEnum } from "./generated-schema";
 
 export const qualityTiers = [
   StreamingResolutionEnum.Low,

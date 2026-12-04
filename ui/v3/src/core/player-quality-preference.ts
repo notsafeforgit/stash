@@ -1,4 +1,4 @@
-import { StreamingResolutionEnum } from "./generated-graphql";
+import { StreamingResolutionEnum } from "./generated-schema";
 import {
   playerQualitySchema,
   qualityHeight,

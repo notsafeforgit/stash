@@ -42,11 +42,30 @@ registerRoute(
       path,
     );
   },
-  async ({ request }) => {
+  async ({ request, event }) => {
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), 5000);
     try {
-      const response = await fetch(request, { signal: abort.signal });
+      const preloadPromise =
+        "preloadResponse" in event
+          ? (event as FetchEvent).preloadResponse
+          : undefined;
+      let response: Response | undefined;
+      if (preloadPromise) {
+        response = await Promise.race([
+          preloadPromise,
+          new Promise<never>((_, reject) => {
+            abort.signal.addEventListener(
+              "abort",
+              () => reject(new Error("Navigation preload timed out")),
+              { once: true },
+            );
+          }),
+        ]);
+      }
+      if (!response) {
+        response = await fetch(request, { signal: abort.signal });
+      }
       if (response.status < 500) return response;
       throw new Error("Server unavailable");
     } catch {
@@ -80,9 +99,15 @@ registerRoute(
 );
 
 self.addEventListener("activate", (event) => {
-  // Claim the first visit so offline navigation works immediately. Subsequent
-  // versions wait for open windows to close; no skipWaiting/reload surprise.
-  event.waitUntil(self.clients.claim());
+  // Claim the first visit so offline navigation works immediately, and enable
+  // navigation preload so cold navigations don't block on SW boot latency.
+  // Subsequent versions wait for open windows to close; no skipWaiting surprise.
+  event.waitUntil(
+    Promise.all([
+      self.clients.claim(),
+      self.registration.navigationPreload?.enable().catch(() => {}),
+    ]),
+  );
 });
 for (const name of [
   "backgroundfetchsuccess",

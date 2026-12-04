@@ -43,6 +43,36 @@ export function LocaleProvider({ language, children }: LocaleProviderProps) {
   );
 }
 
+function mergeDeep(
+  target: Record<string, unknown>,
+  source: Record<string, unknown>,
+): boolean {
+  let changed = false;
+  for (const key of Object.keys(source)) {
+    const val = source[key];
+    if (val === "") continue;
+    if (
+      typeof val === "object" &&
+      val !== null &&
+      typeof target[key] === "object" &&
+      target[key] !== null
+    ) {
+      if (
+        mergeDeep(
+          target[key] as Record<string, unknown>,
+          val as Record<string, unknown>,
+        )
+      ) {
+        changed = true;
+      }
+    } else if (target[key] !== val) {
+      target[key] = val;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function LocaleLoader({
   language,
   children,
@@ -60,48 +90,23 @@ function LocaleLoader({
       const defaultKey = languageMessageKey(DEFAULT_LOCALE);
       const chosenKey = languageMessageKey(language);
 
-      await withTimeout(registerCountry(), 5000, "Country names");
-
       const defaultLoader = localeLoader[defaultKey];
       if (!defaultLoader)
         throw new Error(`Missing default language: ${defaultKey}`);
-      const defaultMsgs = (
-        await withTimeout(defaultLoader(), 5000, "Default language")
-      ).default;
-      const merged: Record<string, unknown> = { ...defaultMsgs };
+      const chosenLoader =
+        chosenKey !== defaultKey ? localeLoader[chosenKey] : undefined;
 
-      if (chosenKey !== defaultKey && localeLoader[chosenKey]) {
-        const chosenMsgs = (
-          await withTimeout(
-            localeLoader[chosenKey](),
-            5000,
-            "Selected language",
-          )
-        ).default;
-        // Merge: skip empty strings so default fills in untranslated keys
-        function mergeDeep(
-          target: Record<string, unknown>,
-          source: Record<string, unknown>,
-        ) {
-          for (const key of Object.keys(source)) {
-            const val = source[key];
-            if (val === "") continue;
-            if (
-              typeof val === "object" &&
-              val !== null &&
-              typeof target[key] === "object" &&
-              target[key] !== null
-            ) {
-              mergeDeep(
-                target[key] as Record<string, unknown>,
-                val as Record<string, unknown>,
-              );
-            } else {
-              target[key] = val;
-            }
-          }
-        }
-        mergeDeep(merged, chosenMsgs);
+      // Load country names and language bundles in parallel instead of serially.
+      const [, defaultMod, chosenMod] = await Promise.all([
+        withTimeout(registerCountry(), 5000, "Country names"),
+        withTimeout(defaultLoader(), 5000, "Default language"),
+        chosenLoader
+          ? withTimeout(chosenLoader(), 5000, "Selected language")
+          : Promise.resolve(undefined),
+      ]);
+      const merged: Record<string, unknown> = { ...defaultMod.default };
+      if (chosenMod) {
+        mergeDeep(merged, chosenMod.default);
       }
 
       if (!cancelled)
@@ -109,7 +114,9 @@ function LocaleLoader({
           flattenMessages(merged as Parameters<typeof flattenMessages>[0]),
         );
 
-      // Optional custom overrides must not delay the core app.
+      // Optional custom overrides must not delay the core app or trigger a
+      // redundant full-tree re-render when no custom overrides are present.
+      let customChanged = false;
       try {
         const res = await withTimeout(
           fetch(getPlatformURL("customlocales"), { signal: abort.signal }),
@@ -122,29 +129,12 @@ function LocaleLoader({
             5000,
             "Custom language body",
           );
-          function mergeDeep(
-            target: Record<string, unknown>,
-            source: Record<string, unknown>,
-          ) {
-            for (const key of Object.keys(source)) {
-              const val = source[key];
-              if (val === "") continue;
-              if (
-                typeof val === "object" &&
-                val !== null &&
-                typeof target[key] === "object" &&
-                target[key] !== null
-              ) {
-                mergeDeep(
-                  target[key] as Record<string, unknown>,
-                  val as Record<string, unknown>,
-                );
-              } else {
-                target[key] = val;
-              }
-            }
+          if (custom && typeof custom === "object") {
+            customChanged = mergeDeep(
+              merged,
+              custom as Record<string, unknown>,
+            );
           }
-          mergeDeep(merged, custom);
         }
       } catch {
         // Custom locales are optional.
@@ -152,7 +142,7 @@ function LocaleLoader({
         abort.abort();
       }
 
-      if (!cancelled) {
+      if (!cancelled && customChanged) {
         setMessages(
           flattenMessages(merged as Parameters<typeof flattenMessages>[0]),
         );

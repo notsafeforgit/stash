@@ -52,8 +52,13 @@ it("keeps the mounted editor and its draft while a rejected request resumes afte
       body: '{"operation":"save"}',
     });
   });
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-    "Your edits are kept",
+  await vi.waitFor(
+    () => {
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+        "Your edits are kept",
+      );
+    },
+    { timeout: 5000 },
   );
   for (const id of ["login-username", "login-password"]) {
     const input = document.getElementById(id) as HTMLInputElement;

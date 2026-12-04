@@ -17,6 +17,7 @@ import { createClient } from "./create-client";
 let clients: ReturnType<typeof createClient> | undefined;
 const getClients = () => (clients ??= createClient());
 export const getClient = () => getClients().client;
+export const getClientIfInitialized = () => clients?.client;
 export const getWSClient = () => getClients().wsClient;
 
 function isField(node: { kind: string }): node is FieldNode {

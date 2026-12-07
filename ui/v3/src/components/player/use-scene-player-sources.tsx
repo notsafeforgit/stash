@@ -245,7 +245,14 @@ export function useScenePlayerSources({
         setScrubPending(state.time !== null && state.readyTime !== state.time);
       };
       const preview = createBufferedSeekPreview(() => {
-        publish(null);
+        // The committed seek captures the scrub frame still on screen while it
+        // takes the session. Hiding the remote surface must wait until after
+        // that synchronous capture, as the former React-state path did. A
+        // scrub published in the meantime is newer and must stay visible.
+        const ended = state.time;
+        queueMicrotask(() => {
+          if (state.time === ended) publish(null);
+        });
       });
       return {
         scrubChannel: channel,

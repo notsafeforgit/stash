@@ -1,4 +1,5 @@
 import { test, expect, detailFooter, chooseSection } from "./test";
+import { serveSceneMedia } from "./scene-media";
 
 declare global {
   interface Window {
@@ -129,10 +130,16 @@ test("a scene scrolls while media is loading without warming a full-size canvas"
   const mediaReady = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.route("**/scene/detail/stream", async (route) => {
-    await mediaReady;
-    await route.fallback();
-  });
+  // Direct streams skip idle canvas warming (98d63293b, `skipIdleWarm`), so
+  // this test uses the HLS source where that warm still runs after loading.
+  await serveSceneMedia(page);
+  await page.route(
+    /\/scene\/detail\/stream\.master\.m3u8(\?|$)/,
+    async (route) => {
+      await mediaReady;
+      await route.fallback();
+    },
+  );
   await page.addInitScript(() => {
     window.freezeFrameWarmups = [];
     const read = CanvasRenderingContext2D.prototype.getImageData;
@@ -144,7 +151,9 @@ test("a scene scrolls while media is loading without warming a full-size canvas"
     };
   });
   try {
-    await page.goto("/scene-detail", { waitUntil: "domcontentloaded" });
+    await page.goto("/scene-detail?hls&short", {
+      waitUntil: "domcontentloaded",
+    });
     const player = page.locator("[data-scene-player]");
     await expect(player).toBeVisible();
     expect(await page.evaluate(() => window.freezeFrameWarmups)).toEqual([]);

@@ -30,6 +30,14 @@ for (const mobile of [true, false]) {
             await expect(video).toHaveJSProperty("paused", false);
             const activate = (control: Locator) =>
               mobile ? control.tap() : control.click();
+            const feedRequests = () =>
+              page.evaluate(
+                (name) =>
+                  window.tvFixtureRequests.filter(
+                    (request) => request.name === name,
+                  ).length,
+                marker ? "TvMarkers" : "TvScenes",
+              );
             await activate(
               page.getByRole("button", { name: "Unmute", exact: true }),
             );
@@ -58,6 +66,8 @@ for (const mobile of [true, false]) {
                 return { element, events, start: element.currentTime };
               },
             );
+            const loadedFeed = await feedRequests();
+            expect(loadedFeed).toBeGreaterThan(0);
             await activate(
               page.getByRole("button", { name: "O-counter", exact: true }),
             );
@@ -78,19 +88,11 @@ for (const mobile of [true, false]) {
             }
             await counter.press("Escape");
             await expect(counter).toHaveCount(0);
-            // Each write still refreshes filter membership. Wait for the final
-            // response so this also catches media invalidation by feed summaries.
-            await expect
-              .poll(() =>
-                page.evaluate(
-                  (name) =>
-                    window.tvFixtureRequests.filter(
-                      (request) => request.name === name,
-                    ).length,
-                  marker ? "TvMarkers" : "TvScenes",
-                ),
-              )
-              .toBeGreaterThanOrEqual(4);
+            // Counter writes update Apollo in place and no longer reload the
+            // feed (dface4d3e). Every write has completed above, so the feed
+            // must not have been re-requested; a reload would also refetch the
+            // media summaries that can invalidate playback.
+            expect(await feedRequests()).toBe(loadedFeed);
             await expect(video).toHaveJSProperty("paused", false);
             const result = await observed.evaluate(
               ({ element, events, start }) => ({

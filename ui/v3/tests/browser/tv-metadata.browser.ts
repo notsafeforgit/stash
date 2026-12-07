@@ -225,9 +225,11 @@ for (const device of ["mobile", "desktop"] as const) {
         const observed = await layout.evaluate((observer) => observer.stop());
         await layout.dispose();
         expect(observed.frames).toBeGreaterThan(0);
-        // The count assertion can finish polling after loading has disappeared.
-        // Observe the transient state in the browser, alongside its bounds.
-        expect(observed.feedLoadingFrames).toBeGreaterThan(0);
+        // Counter writes update Apollo in place and no longer reload the feed
+        // (dface4d3e), so the dock spinner must never appear during a save.
+        expect(observed.feedLoadingFrames, "feed reloads during a save").toBe(
+          0,
+        );
         expect(observed.dockShift, "dock moves during a save").toBeLessThan(1);
         expect(
           observed.popupShift,

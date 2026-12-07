@@ -93,6 +93,8 @@ import { MobileNavigationProvider } from "@/components/layout/mobile-navigation"
 import { ConfigurationProvider } from "@/hooks/config";
 import { sourceTrackingConfiguration } from "./player-configuration";
 import { DownloadsFixture } from "./downloads";
+import { SceneActivityEffectsContext } from "@/components/player/scene-activity-context";
+import { SceneActivityEffects } from "@/components/player/scene-activity-effects";
 
 const params = new URLSearchParams(location.search);
 const items = Array.from({ length: 40 }, (_, index) => ({
@@ -617,21 +619,23 @@ createRoot(root).render(
         date: { long: { year: "numeric", month: "long", day: "numeric" } },
       }}
     >
-      <ShortcutProvider>
-        {location.pathname.startsWith("/scene-deletion-fixture") ? (
-          <SceneDeletionFixture />
-        ) : location.pathname.startsWith("/scene-cover-fixture") ? (
-          <SceneCoverFixture />
-        ) : location.pathname.startsWith("/tv-fixture") ? (
-          <TvFixture />
-        ) : location.pathname.startsWith("/home-fixture") ? (
-          <HomeFixture />
-        ) : location.pathname.includes("/transitions") ? (
-          <RouteTransitionsFixture />
-        ) : (
-          <RouterProvider router={router} />
-        )}
-      </ShortcutProvider>
+      <SceneActivityEffectsContext.Provider value={SceneActivityEffects}>
+        <ShortcutProvider>
+          {location.pathname.startsWith("/scene-deletion-fixture") ? (
+            <SceneDeletionFixture />
+          ) : location.pathname.startsWith("/scene-cover-fixture") ? (
+            <SceneCoverFixture />
+          ) : location.pathname.startsWith("/tv-fixture") ? (
+            <TvFixture />
+          ) : location.pathname.startsWith("/home-fixture") ? (
+            <HomeFixture />
+          ) : location.pathname.includes("/transitions") ? (
+            <RouteTransitionsFixture />
+          ) : (
+            <RouterProvider router={router} />
+          )}
+        </ShortcutProvider>
+      </SceneActivityEffectsContext.Provider>
     </IntlProvider>
   </StrictMode>,
 );

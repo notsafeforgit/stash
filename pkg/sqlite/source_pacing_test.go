@@ -42,7 +42,14 @@ func newPacingDownload(t *testing.T, f *enrichmentExecutionFixture, url string) 
 
 func (d pacingDownload) claim(t *testing.T) *models.SourceRun {
 	t.Helper()
-	run, err := d.coordinator.Claim(t.Context(), d.token, d.run.UUID, uuid.NewString(), d.run.PolicySHA256, time.Minute)
+	return d.claimFor(t, time.Minute)
+}
+
+// claimFor holds the lease across waits longer than claim's minute, as a
+// heartbeating worker would.
+func (d pacingDownload) claimFor(t *testing.T, lease time.Duration) *models.SourceRun {
+	t.Helper()
+	run, err := d.coordinator.Claim(t.Context(), d.token, d.run.UUID, uuid.NewString(), d.run.PolicySHA256, lease)
 	require.NoError(t, err)
 	return run
 }

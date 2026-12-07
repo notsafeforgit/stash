@@ -23,10 +23,14 @@ type sourceRequestRow struct {
 	Backoff     bool          `db:"backoff"`
 }
 
+// Twitter's spacing caps every producer and request class at 60 requests an
+// hour. X locked the scraping account behind its verification page three times
+// in four days at the former 20-second spacing (about 100-117 requests an hour).
+// A metadata turn still fits its startup and first post request.
 func requestInterval(scope string) int64 {
 	switch scope {
 	case "service:twitter":
-		return 20000
+		return 60000
 	case "service:reddit":
 		return 5000
 	default:

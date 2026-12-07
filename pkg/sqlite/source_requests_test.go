@@ -24,7 +24,7 @@ func TestSourceRequestBudgetSharesSitesAndPrioritizesWaitingRoutineChecks(t *tes
 	initial := newPacingDownload(t, f, "https://x.com/initial")
 	routine := newPacingDownload(t, f, "https://x.com/routine")
 	other := newPacingDownload(t, f, "https://www.reddit.com/user/other")
-	first, second, third := initial.claim(t), routine.claim(t), other.claim(t)
+	first, second, third := initial.claimFor(t, 5*time.Minute), routine.claimFor(t, 5*time.Minute), other.claim(t)
 	require.NotNil(t, first)
 	require.NotNil(t, second)
 	require.NotNil(t, third)
@@ -44,14 +44,16 @@ func TestSourceRequestBudgetSharesSitesAndPrioritizesWaitingRoutineChecks(t *tes
 	independent.RequestUUID = uuid.NewString()
 	independent.URL = "https://oauth.reddit.com/user/other/.json"
 	require.True(t, request(other, third, independent).Ready, "independent services do not share a throttle")
-	f.now = f.now.Add(20 * time.Second)
+	f.now = f.now.Add(59 * time.Second)
+	require.False(t, request(routine, second, daily).Ready, "Twitter requests are at least a minute apart")
+	f.now = f.now.Add(time.Second)
 	input.RequestUUID = uuid.NewString()
 	require.False(t, request(initial, first, input).Ready, "the waiting daily request takes priority")
 	require.True(t, request(routine, second, daily).Ready)
-	outcome := models.SourceRequestResult{RequestUUID: daily.RequestUUID, Status: 429, RetryAfterSeconds: 60}
+	outcome := models.SourceRequestResult{RequestUUID: daily.RequestUUID, Status: 429, RetryAfterSeconds: 120}
 	require.NoError(t, routine.coordinator.ReportSourceRequest(t.Context(), routine.token, second.Lease(), outcome))
 	require.NoError(t, routine.coordinator.ReportSourceRequest(t.Context(), routine.token, second.Lease(), outcome))
-	f.now = f.now.Add(20 * time.Second)
+	f.now = f.now.Add(61 * time.Second)
 	require.False(t, request(initial, first, input).Ready, "Retry-After applies across producers")
 	var metrics *models.SourceRequestSummary
 	require.NoError(t, f.repo.WithReadTxn(t.Context(), func(ctx context.Context) error {

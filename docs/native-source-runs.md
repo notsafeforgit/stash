@@ -226,8 +226,10 @@ queued policies after upgrading the native server and all backup receipt readers
 Schema 1000111 adds a native per-service request budget. Each source HTTP attempt
 requires a fenced permit, including internal retries and yt-dlp source extraction.
 Host and n8n use the same API. Media transfer sessions remain independent.
-Requests currently have conservative minimum spacing of 20 seconds for Twitter,
-5 seconds for Reddit and 1 second for other services. These are local pacing
+Requests currently have conservative minimum spacing of 60 seconds for Twitter
+(at most 60 an hour across all producers and classes; the former 20 seconds,
+about 100-117 an hour in practice, preceded three X verification locks in four
+days), 5 seconds for Reddit and 1 second for other services. These are local pacing
 choices, not claims about the platforms' published quotas. Existing gallery-dl
 sleeps may further reduce traffic. Retry-After and exhausted response quota
 headers extend the shared wait; existing service cooldowns still apply.

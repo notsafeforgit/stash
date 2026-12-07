@@ -68,6 +68,7 @@ for (const width of [320, 390]) {
 for (const width of [320, 1280]) {
   test(`streaming downloads show processing and saving progress at ${width}px`, async ({
     page,
+    baseURL,
   }) => {
     await page.setViewportSize({ width, height: 900 });
     let processedSeconds = 25;
@@ -76,7 +77,7 @@ for (const width of [320, 1280]) {
       route.fulfill({
         contentType: "application/json",
         headers: {
-          "Access-Control-Allow-Origin": "http://127.0.0.1:3025",
+          "Access-Control-Allow-Origin": new URL(baseURL ?? "").origin,
           "Access-Control-Allow-Credentials": "true",
         },
         body: JSON.stringify({

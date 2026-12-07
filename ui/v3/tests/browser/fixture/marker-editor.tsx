@@ -51,8 +51,12 @@ export const markerTag: GQL.TagDataFragment = {
   children: [],
   custom_fields: {},
 };
-const tags: MockedResponse<GQL.FindTagsQuery, GQL.FindTagsQueryVariables> = {
-  request: { query: GQL.FindTagsDocument, variables: () => true },
+// The marker form's primary tag picker reads the slim select query.
+const tags: MockedResponse<
+  GQL.FindTagsForSelectQuery,
+  GQL.FindTagsForSelectQueryVariables
+> = {
+  request: { query: GQL.FindTagsForSelectDocument, variables: () => true },
   delay: 0,
   maxUsageCount: Infinity,
   result: {

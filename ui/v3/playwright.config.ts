@@ -1,5 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
+const port = Number(process.env.STASH_BROWSER_PORT ?? 3025);
+
 export default defineConfig({
   testDir: "./tests/browser",
   testMatch: "**/*.browser.ts",
@@ -9,7 +11,7 @@ export default defineConfig({
   workers: 2,
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
-    baseURL: "http://127.0.0.1:3025",
+    baseURL: `http://127.0.0.1:${port}`,
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
@@ -44,7 +46,7 @@ export default defineConfig({
     command: process.env.STASH_BROWSER_DEV
       ? "node node_modules/vite/bin/vite.js --config tests/browser/vite.config.ts"
       : "node tests/browser/server.mjs",
-    url: "http://127.0.0.1:3025",
+    url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
   },
 });

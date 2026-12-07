@@ -9,6 +9,8 @@ const source = fileURLToPath(new URL("../../src", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixture", import.meta.url));
 const output = fileURLToPath(new URL("../../dist/browser", import.meta.url));
 const stubs = fileURLToPath(new URL("./fixture/stubs.tsx", import.meta.url));
+// Separate checkouts can run the suite side by side on different ports.
+const port = Number(process.env.STASH_BROWSER_PORT ?? 3025);
 
 // Exercise the production components and CSS without a backend or route codegen.
 export default defineConfig({
@@ -21,8 +23,8 @@ export default defineConfig({
       src: source,
     },
   },
-  server: { host: "127.0.0.1", port: 3025, strictPort: true },
-  preview: { host: "127.0.0.1", port: 3025, strictPort: true },
+  server: { host: "127.0.0.1", port, strictPort: true },
+  preview: { host: "127.0.0.1", port, strictPort: true },
   build: {
     outDir: output,
     emptyOutDir: true,

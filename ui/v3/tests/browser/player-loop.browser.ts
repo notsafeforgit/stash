@@ -21,6 +21,7 @@ for (const scenario of cases) {
   const markerEof = mode === "marker lightbox" && background;
   test(`${mode} ${hls ? "HLS" : "Direct"} loops in place at ${rate}×${background ? " with the EOF fallback" : ""}`, async ({
     page,
+    baseURL,
   }, testInfo) => {
     test.setTimeout(45000);
     // The encoded marker ends before its metadata boundary, so the fallback
@@ -33,7 +34,7 @@ for (const scenario of cases) {
         // Reordered frames exercise the Direct native-loop failure in WebKit.
         // The shorter actual duration also checks EOF before library metadata.
         await route.continue({
-          url: "http://127.0.0.1:3025/media/loop-bframes.mp4",
+          url: new URL("/media/loop-bframes.mp4", baseURL).href,
         });
       });
     await page.addInitScript((background) => {

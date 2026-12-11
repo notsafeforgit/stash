@@ -9,6 +9,13 @@ import { useCommittedRef } from "@/hooks/use-committed-ref";
 import { useOverlayShortcutsBlocked } from "@/components/shortcut-provider";
 import { useScenePlayerControls } from "@/components/player/scene-player-controls";
 import { DOUBLE_TAP_MAX_MS } from "@/components/player/video-frame-zoom";
+import {
+  exceedsSpeedHoldMovement,
+  resolveHoldPlaybackRate,
+  SPEED_HOLD_DELAY_MS,
+  SPEED_HOLD_MOUSE_MOVE_TOLERANCE_PX,
+  SPEED_HOLD_MOVE_TOLERANCE_PX,
+} from "@/components/player/speed-hold";
 
 export type TvInputCommand =
   | { type: "navigate"; direction: -1 | 1 }
@@ -103,13 +110,13 @@ export function useTvInputs({
     }
   }, [controls]);
   const startHold = useCallback(
-    (direction: -1 | 1, delay = 350) => {
+    (direction: -1 | 1, delay = SPEED_HOLD_DELAY_MS) => {
       if (hold.current || latest.current.blocked || overlaysBlocked()) return;
       const state = controls.read();
       hold.current = {
         direction,
         wasPaused: state.paused,
-        speed: 2,
+        speed: direction === 1 ? resolveHoldPlaybackRate(state.rate) : 2,
         key: latest.current.selectionKey,
         started: false,
       };
@@ -292,7 +299,7 @@ export function useTvInputs({
         wasPaused: controls.read().paused,
         playback: !ignored(event.target),
       };
-      if (pointer.playback) startHold(1, 500);
+      if (pointer.playback) startHold(1);
     };
     const move = (event: PointerEvent) => {
       if (
@@ -310,7 +317,18 @@ export function useTvInputs({
         x: event.clientX - pointer.x,
         y: event.clientY - pointer.y,
       };
-      if (!pointer.moved && Math.max(Math.abs(delta.x), Math.abs(delta.y)) < 10)
+      if (
+        !pointer.moved &&
+        !exceedsSpeedHoldMovement(
+          pointer.x,
+          pointer.y,
+          event.clientX,
+          event.clientY,
+          pointer.touch
+            ? SPEED_HOLD_MOVE_TOLERANCE_PX
+            : SPEED_HOLD_MOUSE_MOVE_TOLERANCE_PX,
+        )
+      )
         return;
       cancelTap();
       endHold();

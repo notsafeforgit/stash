@@ -49,6 +49,7 @@ import { ScrubTimingReadout } from "./scrub-timing-readout";
 import { PlatformMediaEffects } from "./platform-media-effects";
 import { objectTitle } from "@/core/files";
 import { cn } from "src/lib/utils";
+import { FastForward } from "lucide-react";
 import { Badge } from "src/components/ui/badge";
 import { Spinner } from "src/components/ui/spinner";
 import { Button } from "@/components/ui/button";
@@ -1272,8 +1273,12 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
                 variant="secondary"
                 role="status"
                 aria-live="polite"
-                className="pointer-events-none absolute top-4 left-1/2 z-10 -translate-x-1/2"
+                className={cn(
+                  "pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 gap-1 border-white/15 bg-black/75 px-2.5 py-1 text-white tabular-nums shadow-sm backdrop-blur-sm animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none",
+                  fill ? "top-[calc(var(--safe-area-top)+1rem)]" : "top-4",
+                )}
               >
+                <FastForward className="size-3.5" aria-hidden="true" />
                 {temporaryPlaybackRate}×
               </Badge>
             )}

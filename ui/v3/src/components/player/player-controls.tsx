@@ -61,6 +61,12 @@ import {
   shouldCancelTouchHoldOnMove,
   type TouchTapCandidate,
 } from "./touch-tap";
+import {
+  exceedsSpeedHoldMovement,
+  resolveHoldPlaybackRate,
+  SPEED_HOLD_DELAY_MS,
+  SPEED_HOLD_MOUSE_MOVE_TOLERANCE_PX,
+} from "./speed-hold";
 
 type PlayerInstance = CreatePlayerResult<VideoPlayerStore>;
 
@@ -1239,29 +1245,14 @@ export function PlayerControls({
   }, [cancelPendingTapToggleRef, clearPendingTapToggle]);
   useEffect(() => clearPendingTapToggle, [clearPendingTapToggle]);
 
-  // Long-press-to-2×-speed on the coarse-pointer touch overlay. Single-
-  // finger touch held on the overlay's empty space for `HOLD_PRESS_MS`
-  // bumps playbackRate to `HOLD_PRESS_RATE` until release. While pending,
-  // normal touch slop is allowed; once active, the finger owns the gesture
-  // and movement no longer cancels it. Restored on touchend / cancel.
-  //
-  // Coordinated with `VideoFrameZoom`'s gesture recognizer via
-  // `cancelPendingHoldRef`: pinch / pan-active / double-tap all cancel
-  // the hold so a deliberate zoom or pan doesn't also speed up the
-  // video. The pinch case is special — `VideoFrameZoom` stops the second
-  // finger's touchstart from reaching our React handler, so the callback
-  // is the only way we learn about it.
-  //
-  // `holdFiredRef` is set when the timer fires and read by `onClick`
-  // below so the synthesized click on release doesn't also trigger the
-  // deferred controls toggle. Always reset at the next touchstart, in
-  // case a gesture aborted without firing onClick (e.g. preventDefault
-  // on touchmove from `VideoFrameZoom` suppresses the click).
-  const HOLD_PRESS_MS = 500;
-  const HOLD_PRESS_RATE = 2;
+  // Press-and-hold speed boost for both touch and pointer (mouse/pen) surfaces.
+  // Coordinated with `VideoFrameZoom` via `cancelPendingHoldRef` so pinch, pan,
+  // and double-tap cancel a pending hold before it activates.
   const holdTimerRef = useRef<number | null>(null);
   const holdOriginalRateRef = useRef<number | null>(null);
+  const holdWasPausedRef = useRef(false);
   const holdStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const holdPointerIdRef = useRef<number | null>(null);
   const holdFiredRef = useRef(false);
   const cancelHold = useCallback(() => {
     if (holdTimerRef.current != null) {
@@ -1269,16 +1260,48 @@ export function PlayerControls({
       holdTimerRef.current = null;
     }
     if (holdOriginalRateRef.current != null) {
+      const originalRate = holdOriginalRateRef.current;
+      const wasPaused = holdWasPausedRef.current;
+      holdOriginalRateRef.current = null;
+      holdWasPausedRef.current = false;
       // Auto-advance detaches the old media before this effect's cleanup.
       // Restore a live player, but never call actions on a detached store.
       if (store.target) {
-        store.setPlaybackRate(holdOriginalRateRef.current);
+        // WebKit can finish a rate change using the prior playing state.
+        // Restore pause first so releasing a hold cannot resume playback.
+        if (wasPaused) {
+          store.pause();
+        }
+        store.setPlaybackRate(originalRate);
       }
-      holdOriginalRateRef.current = null;
     }
     holdStartPosRef.current = null;
+    holdPointerIdRef.current = null;
     onTemporaryPlaybackRateChange(null);
   }, [store, onTemporaryPlaybackRateChange]);
+  const startSpeedHold = useCallback(
+    (x: number, y: number, pointerId: number | null) => {
+      cancelHold();
+      holdStartPosRef.current = { x, y };
+      holdPointerIdRef.current = pointerId;
+      holdTimerRef.current = window.setTimeout(() => {
+        holdTimerRef.current = null;
+        const originalRate = store.state.playbackRate ?? 1;
+        const holdRate = resolveHoldPlaybackRate(originalRate);
+        const wasPaused = store.state.paused;
+        holdOriginalRateRef.current = originalRate;
+        holdWasPausedRef.current = wasPaused;
+        store.setPlaybackRate(holdRate);
+        if (wasPaused) {
+          void Promise.resolve(store.play()).catch(() => {});
+        }
+        holdFiredRef.current = true;
+        onTemporaryPlaybackRateChange(holdRate);
+        clearPendingTapToggle();
+      }, SPEED_HOLD_DELAY_MS);
+    },
+    [cancelHold, clearPendingTapToggle, onTemporaryPlaybackRateChange, store],
+  );
   useEffect(() => {
     if (!cancelPendingHoldRef) return;
     cancelPendingHoldRef.current = cancelHold;
@@ -1288,6 +1311,71 @@ export function PlayerControls({
       }
     };
   }, [cancelPendingHoldRef, cancelHold]);
+  useEffect(() => {
+    if (menuOpen) cancelHold();
+  }, [menuOpen, cancelHold]);
+  useEffect(() => {
+    const onBlur = () => cancelHold();
+    const onVisibilityChange = () => {
+      if (document.hidden) cancelHold();
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (
+        holdPointerIdRef.current == null ||
+        e.pointerId !== holdPointerIdRef.current ||
+        holdOriginalRateRef.current != null
+      ) {
+        return;
+      }
+      const start = holdStartPosRef.current;
+      if (
+        start &&
+        exceedsSpeedHoldMovement(
+          start.x,
+          start.y,
+          e.clientX,
+          e.clientY,
+          SPEED_HOLD_MOUSE_MOVE_TOLERANCE_PX,
+        )
+      ) {
+        cancelHold();
+      }
+    };
+    const onPointerEnd = (e: PointerEvent) => {
+      if (
+        holdPointerIdRef.current == null ||
+        e.pointerId !== holdPointerIdRef.current
+      ) {
+        return;
+      }
+      cancelHold();
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (holdPointerIdRef.current != null) return;
+      if (!e.touches || e.touches.length === 0) cancelHold();
+    };
+    const onTouchCancel = () => {
+      if (holdPointerIdRef.current != null) return;
+      cancelHold();
+      holdFiredRef.current = false;
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+    window.addEventListener("touchend", onTouchEnd);
+    window.addEventListener("touchcancel", onTouchCancel);
+    return () => {
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, [cancelHold]);
   useEffect(() => cancelHold, [cancelHold]);
 
   const controlsHidden =
@@ -1373,43 +1461,21 @@ export function PlayerControls({
             }
           }}
           onTouchStart={(e) => {
-            // Reset cross-gesture flag from any prior hold; the click
-            // handler clears it on consume but movement-aborted gestures
-            // (preventDefault from `VideoFrameZoom`'s active pan) never
-            // synthesize a click to consume it.
             holdFiredRef.current = false;
-            // Long-press only on empty-area taps (target===currentTarget)
-            // so taps on the inner play / skip buttons keep their normal
-            // tap-to-activate semantics. Multi-touch (pinch) cancels any
-            // pending hold immediately. The lightbox's `VideoFrameZoom`
-            // also stops the second finger's touchstart from reaching
-            // here at all, so the parallel `onActiveGesture` callback is
-            // what fires `cancelHold` in that path.
-            if (e.target !== e.currentTarget) {
-              cancelHold();
-              return;
-            }
-            if (e.touches.length !== 1) {
+            if (
+              menuOpen ||
+              e.target !== e.currentTarget ||
+              e.touches.length !== 1
+            ) {
               cancelHold();
               return;
             }
             const t = e.touches[0];
             if (!t) return;
-            cancelHold();
-            holdStartPosRef.current = { x: t.clientX, y: t.clientY };
-            holdTimerRef.current = window.setTimeout(() => {
-              holdTimerRef.current = null;
-              holdOriginalRateRef.current = store.state.playbackRate ?? 1;
-              store.setPlaybackRate(HOLD_PRESS_RATE);
-              holdFiredRef.current = true;
-              onTemporaryPlaybackRateChange(HOLD_PRESS_RATE);
-              // The hold consumes the gesture; suppress the deferred tap-
-              // to-toggle that the eventual `click` (after release) would
-              // otherwise schedule. The flag in `onClick` is a safety net,
-              // but clearing now avoids any race where the toggle is
-              // already scheduled when the click finally fires.
-              clearPendingTapToggle();
-            }, HOLD_PRESS_MS);
+            startSpeedHold(t.clientX, t.clientY, null);
+          }}
+          onContextMenu={(e) => {
+            if (e.target === e.currentTarget) e.preventDefault();
           }}
           onTouchMove={(e) => {
             const start = holdStartPosRef.current;
@@ -1571,8 +1637,24 @@ export function PlayerControls({
                 mode === "playing" &&
                   "[@media(pointer:fine)]:cursor-pointer [@media(pointer:coarse)]:hidden",
               )}
-              onClick={() => {
+              onPointerDown={(e) => {
+                holdFiredRef.current = false;
+                if (
+                  mode !== "playing" ||
+                  menuOpen ||
+                  e.pointerType === "touch" ||
+                  e.button !== 0
+                ) {
+                  return;
+                }
+                startSpeedHold(e.clientX, e.clientY, e.pointerId);
+              }}
+              onClick={(e) => {
                 if (mode === "reloading") return;
+                if (e.detail !== 0 && holdFiredRef.current) {
+                  holdFiredRef.current = false;
+                  return;
+                }
                 if (isMenuActive()) return;
                 if (mode === "pre-start") {
                   onUserPlaybackGesture?.();

@@ -655,12 +655,12 @@ export function VideoFrameZoom({
 
     function onPointerMove(e: PointerEvent) {
       if (e.pointerType === "mouse") {
-        if (mousePan.state === "idle" || e.pointerId !== mousePan.id) return;
         if (isTemporarySpeedActiveRef.current?.()) {
           e.stopImmediatePropagation();
           e.preventDefault();
           return;
         }
+        if (mousePan.state === "idle" || e.pointerId !== mousePan.id) return;
         const wasPending = mousePan.state === "pending";
         const delta = panAdvance(mousePan, e.clientX, e.clientY);
         if (!delta) return;
@@ -686,7 +686,11 @@ export function VideoFrameZoom({
         // scaled frame is deciding whether the gesture is a local pan.
         // Video.js itself ignores touch pointermove for controls
         // activity; mouse pointermove still reveals controls normally.
-        if (pinching || touchPan.state !== "idle") {
+        if (
+          pinching ||
+          touchPan.state !== "idle" ||
+          isTemporarySpeedActiveRef.current?.()
+        ) {
           e.stopImmediatePropagation();
           e.preventDefault();
         }

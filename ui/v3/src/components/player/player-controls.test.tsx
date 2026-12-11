@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import messages from "@/locales/en-GB.json";
 import flattenMessages from "@/utils/flatten-messages";
 import { PlayerControls } from "./player-controls";
+import { SPEED_HOLD_DELAY_MS } from "./speed-hold";
 
 const Player = createPlayer({ features: videoFeatures });
 const noop = () => {};
@@ -283,9 +284,167 @@ it("cancels a pending hold when its player leaves before activation", async () =
   await startHold();
   await act(async () => root.render(<PlayerSession key="next" />));
   await act(async () => {
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(SPEED_HOLD_DELAY_MS);
   });
   expect(onTemporaryPlaybackRateChange).not.toHaveBeenCalledWith(2);
   expect(video().playbackRate).toBe(1);
   expect(onError).not.toHaveBeenCalled();
+});
+
+it("plays temporarily when holding on a paused video and re-pauses before restoring rate", async () => {
+  const events: string[] = [];
+  const playSpy = vi
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockImplementation(function (this: HTMLMediaElement) {
+      events.push(`play@${this.playbackRate}`);
+      Object.defineProperty(this, "paused", {
+        configurable: true,
+        value: false,
+      });
+      this.dispatchEvent(new Event("play"));
+      return Promise.resolve();
+    });
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    events.push(`pause@${this.playbackRate}`);
+    Object.defineProperty(this, "paused", {
+      configurable: true,
+      value: true,
+    });
+    this.dispatchEvent(new Event("pause"));
+  });
+
+  await act(async () => root.render(<PlayerSession key="paused" />));
+  const media = video();
+  await act(async () => {
+    media.currentTime = 1;
+    media.playbackRate = 1.25;
+    media.dispatchEvent(new Event("play"));
+    media.dispatchEvent(new Event("ratechange"));
+    Object.defineProperty(media, "paused", {
+      configurable: true,
+      value: true,
+    });
+    media.dispatchEvent(new Event("pause"));
+  });
+  events.length = 0;
+
+  const overlay = container.querySelector("[data-player-touch-surface]");
+  if (!overlay) throw new Error("Missing touch controls");
+  const start = new Event("touchstart", { bubbles: true });
+  Object.defineProperty(start, "touches", {
+    value: [{ clientX: 100, clientY: 100 }],
+  });
+  await act(async () => {
+    overlay.dispatchEvent(start);
+    vi.advanceTimersByTime(SPEED_HOLD_DELAY_MS);
+  });
+  expect(playSpy).toHaveBeenCalledOnce();
+  expect(media.playbackRate).toBe(2);
+  expect(events).toEqual(["play@2"]);
+
+  await act(async () => {
+    overlay.dispatchEvent(new Event("touchend", { bubbles: true }));
+  });
+  expect(events).toEqual(["play@2", "pause@2"]);
+  expect(media.paused).toBe(true);
+  expect(media.playbackRate).toBe(1.25);
+  expect(onTemporaryPlaybackRateChange).toHaveBeenLastCalledWith(null);
+});
+
+it("doubles speeds already at or above 2x and cancels active holds on window blur", async () => {
+  await act(async () => root.render(<PlayerSession key="fast" />));
+  const media = video();
+  await act(async () => {
+    media.currentTime = 1;
+    media.playbackRate = 2;
+    media.dispatchEvent(new Event("play"));
+    media.dispatchEvent(new Event("ratechange"));
+  });
+  const overlay = container.querySelector("[data-player-touch-surface]");
+  if (!overlay) throw new Error("Missing touch controls");
+  const start = new Event("touchstart", { bubbles: true });
+  Object.defineProperty(start, "touches", {
+    value: [{ clientX: 100, clientY: 100 }],
+  });
+  await act(async () => {
+    overlay.dispatchEvent(start);
+    vi.advanceTimersByTime(SPEED_HOLD_DELAY_MS);
+  });
+  expect(media.playbackRate).toBe(4);
+  expect(onTemporaryPlaybackRateChange).toHaveBeenLastCalledWith(4);
+
+  await act(async () => {
+    window.dispatchEvent(new Event("blur"));
+  });
+  expect(media.playbackRate).toBe(2);
+  expect(onTemporaryPlaybackRateChange).toHaveBeenLastCalledWith(null);
+});
+
+it("supports desktop click-and-hold on the gesture surface without toggling pause on release", async () => {
+  const pauseSpy = vi
+    .spyOn(HTMLMediaElement.prototype, "pause")
+    .mockImplementation(() => {});
+  await act(async () => root.render(<PlayerSession key="desktop" />));
+  const media = video();
+  await act(async () => {
+    media.currentTime = 1;
+    media.playbackRate = 1;
+    Object.defineProperty(media, "paused", {
+      configurable: true,
+      value: false,
+    });
+    media.dispatchEvent(new Event("play"));
+    media.dispatchEvent(new Event("ratechange"));
+  });
+  const surface = container.querySelector<HTMLButtonElement>(
+    "button[data-video-gesture-surface]",
+  );
+  if (!surface) throw new Error("Missing desktop gesture surface");
+
+  const dispatchPointer = (
+    target: EventTarget,
+    type: string,
+    coords: { x: number; y: number },
+  ) => {
+    const event = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      clientX: coords.x,
+      clientY: coords.y,
+    });
+    Object.defineProperties(event, {
+      pointerId: { value: 7 },
+      pointerType: { value: "mouse" },
+    });
+    target.dispatchEvent(event);
+  };
+
+  // Dragging past the mouse slop before activation cancels the hold.
+  await act(async () => {
+    dispatchPointer(surface, "pointerdown", { x: 100, y: 100 });
+    dispatchPointer(window, "pointermove", { x: 120, y: 100 });
+    vi.advanceTimersByTime(SPEED_HOLD_DELAY_MS);
+  });
+  expect(media.playbackRate).toBe(1);
+
+  // Holding still activates 2x; releasing restores 1x and swallows the follow-up click.
+  await act(async () => {
+    dispatchPointer(surface, "pointerdown", { x: 100, y: 100 });
+    vi.advanceTimersByTime(SPEED_HOLD_DELAY_MS);
+  });
+  expect(media.playbackRate).toBe(2);
+  expect(onTemporaryPlaybackRateChange).toHaveBeenLastCalledWith(2);
+
+  await act(async () => {
+    dispatchPointer(window, "pointerup", { x: 100, y: 100 });
+    surface.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }),
+    );
+  });
+  expect(media.playbackRate).toBe(1);
+  expect(pauseSpy).not.toHaveBeenCalled();
+  expect(onTemporaryPlaybackRateChange).toHaveBeenLastCalledWith(null);
 });

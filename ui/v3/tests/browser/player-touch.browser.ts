@@ -161,3 +161,42 @@ test("visible controls accept rapid pause taps and leave their gaps available fo
   await page.clock.runFor(350);
   await expect(controls).toHaveAttribute("inert", "");
 });
+
+test.describe("desktop lightbox speed hold", () => {
+  test.use({
+    viewport: { width: 1280, height: 844 },
+    isMobile: false,
+    hasTouch: false,
+  });
+
+  test("click-and-hold boosts playback while held and restores paused state on release", async ({
+    page,
+  }) => {
+    await serveSceneMedia(page);
+    await page.goto("/scene-lightbox");
+    await page.getByRole("button", { name: "Open scenes" }).click();
+    const player = page.locator("[data-scene-player]");
+    const video = player.locator("video[data-playback-video]");
+    await expect(player).toHaveAttribute("data-playback-ready", "true");
+    await expect(video).toHaveJSProperty("paused", false);
+
+    // Pause with a normal click first, then hold to verify paused 2x playback.
+    await page.mouse.click(640, 400);
+    await expect(video).toHaveJSProperty("paused", true);
+
+    await page.mouse.move(640, 400);
+    await page.mouse.down();
+    await expect(video).toHaveJSProperty("playbackRate", 2);
+    await expect(video).toHaveJSProperty("paused", false);
+    await expect(page.getByRole("status")).toContainText("2×");
+
+    // Drifting the mouse while held must not swipe to another slide.
+    await page.mouse.move(440, 400, { steps: 8 });
+    await expect(page.getByTestId("view")).toHaveText("0");
+
+    await page.mouse.up();
+    await expect(video).toHaveJSProperty("playbackRate", 1);
+    await expect(video).toHaveJSProperty("paused", true);
+    await expect(page.getByRole("status")).toHaveCount(0);
+  });
+});

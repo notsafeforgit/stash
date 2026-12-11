@@ -306,3 +306,21 @@ test("holding a zoomed marker owns movement until release and restores pause", a
   await tap(page);
   await expect(video).toHaveJSProperty("paused", false);
 });
+
+test("holding a marker already at 2x doubles speed to 4x and restores 2x on release", async ({
+  page,
+}) => {
+  await open(page);
+  const video = page.locator("video[data-playback-video]");
+  await video.evaluate((v: HTMLVideoElement) => {
+    v.playbackRate = 2;
+  });
+  await expect(video).toHaveJSProperty("playbackRate", 2);
+  await page.mouse.move(150, 250);
+  await page.mouse.down();
+  await expect(video).toHaveJSProperty("playbackRate", 4);
+  await expect(page.getByRole("status")).toContainText("4×");
+  await page.mouse.up();
+  await expect(video).toHaveJSProperty("playbackRate", 2);
+  await expect(page.getByRole("status")).toHaveCount(0);
+});

@@ -198,11 +198,24 @@ export function SceneLightboxFixture() {
   useEffect(() => {
     if (!preloadPlayer) return;
     let active = true;
-    void SceneLightbox.preload().then(() => {
-      if (active) setPlayerPreloaded(true);
-    });
+    // Match src/main.tsx: start deferred preloading after window load so a held
+    // lazy chunk cannot keep document.readyState interactive (which blocks
+    // document.fonts.ready and Playwright screenshots in WebKit).
+    const startPreload = () => {
+      void SceneLightbox.preload().then(() => {
+        if (active) setPlayerPreloaded(true);
+      });
+    };
+    if (document.readyState === "complete") {
+      startPreload();
+      return () => {
+        active = false;
+      };
+    }
+    window.addEventListener("load", startPreload, { once: true });
     return () => {
       active = false;
+      window.removeEventListener("load", startPreload);
     };
   }, [preloadPlayer]);
   const autostart = !params.has("paused");

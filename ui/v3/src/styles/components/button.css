@@ -16,33 +16,38 @@
       border-color: transparent;
       background: var(--ui-muted);
 
-      &:hover:not([data-disabled]) {
-        background: color-mix(
-          in oklab,
-          var(--ui-muted),
-          var(--ui-foreground) 6%
-        );
+      @media (hover: hover) {
+        &:hover:not([data-disabled]) {
+          background: color-mix(
+            in oklab,
+            var(--ui-muted),
+            var(--ui-foreground) 6%
+          );
+        }
       }
     }
 
     &:is(
-        [data-variant="ghost"],
-        [data-variant="transparent"],
-        [data-variant="link"]
-      ) {
+      [data-variant="ghost"],
+      [data-variant="transparent"],
+      [data-variant="link"]
+    ) {
       border-color: transparent;
       background: transparent;
     }
 
-    &[data-variant="ghost"]:is(
-        :hover:not([data-disabled]),
-        [aria-expanded="true"]
-      ) {
+    &[data-variant="ghost"][aria-expanded="true"] {
       background: var(--ui-muted);
     }
 
-    &:is([data-variant="transparent"], [data-variant="link"]):hover {
-      background: transparent;
+    @media (hover: hover) {
+      &[data-variant="ghost"]:hover:not([data-disabled]) {
+        background: var(--ui-muted);
+      }
+
+      &:is([data-variant="transparent"], [data-variant="link"]):hover {
+        background: transparent;
+      }
     }
 
     &[data-variant="link"] {
@@ -51,8 +56,10 @@
       color: var(--ui-primary);
       text-underline-offset: 4px;
 
-      &:hover:not([data-disabled]) {
-        text-decoration: underline;
+      @media (hover: hover) {
+        &:hover:not([data-disabled]) {
+          text-decoration: underline;
+        }
       }
     }
 

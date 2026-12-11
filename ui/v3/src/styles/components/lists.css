@@ -44,8 +44,10 @@
     color: var(--ui-muted-foreground);
     cursor: pointer;
 
-    &:hover:not([data-disabled]) {
-      color: var(--ui-foreground);
+    @media (hover: hover) {
+      &:hover:not([data-disabled]) {
+        color: var(--ui-foreground);
+      }
     }
 
     &[data-disabled] {
@@ -152,8 +154,10 @@
     opacity: 0.5;
     cursor: pointer;
 
-    &:hover:not([data-disabled]) {
-      opacity: 1;
+    @media (hover: hover) {
+      &:hover:not([data-disabled]) {
+        opacity: 1;
+      }
     }
 
     &[data-disabled] {

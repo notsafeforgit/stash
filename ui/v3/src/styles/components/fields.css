@@ -216,9 +216,11 @@
     color: var(--ui-muted-foreground);
     cursor: pointer;
 
-    &:hover {
-      background: var(--ui-muted);
-      color: var(--ui-foreground);
+    @media (hover: hover) {
+      &:hover {
+        background: var(--ui-muted);
+        color: var(--ui-foreground);
+      }
     }
   }
 

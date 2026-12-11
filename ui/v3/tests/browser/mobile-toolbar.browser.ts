@@ -850,3 +850,85 @@ test("moving an animation's start time keeps it on schedule", async ({
   expect(timing.finishedAfter).toBeGreaterThanOrEqual(299);
   expect(timing.finishedAfter).toBeLessThan(1000);
 });
+
+test("touch devices do not paint sticky hover fills on toolbar buttons", async ({
+  page,
+}) => {
+  await page.goto("/");
+  expect(
+    await page.evaluate(() => window.matchMedia("(hover: none)").matches),
+  ).toBe(true);
+  const actions = detailFooter(page).getByRole("button", {
+    name: "Entity actions",
+    exact: true,
+  });
+  const idle = await actions.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+  // Touch browsers keep synthetic :hover at the tap point across navigation.
+  await actions.hover();
+  expect(
+    await actions.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    ),
+  ).toBe(idle);
+
+  const variants = await page.evaluate(() => {
+    const host = document.createElement("div");
+    host.style.cssText =
+      "position:fixed;top:8px;left:8px;z-index:9999;display:flex;gap:8px";
+    const outline = document.createElement("button");
+    outline.dataset.slot = "button";
+    outline.textContent = "Outline";
+    const solid = document.createElement("button");
+    solid.dataset.slot = "button";
+    solid.dataset.variant = "solid";
+    solid.textContent = "Solid";
+    host.append(outline, solid);
+    document.body.append(host);
+    return {
+      outlineIdle: getComputedStyle(outline).backgroundColor,
+      solidIdle: getComputedStyle(solid).backgroundColor,
+    };
+  });
+  const outline = page.getByRole("button", { name: "Outline", exact: true });
+  await outline.hover();
+  expect(
+    await outline.evaluate((el) => getComputedStyle(el).backgroundColor),
+  ).toBe(variants.outlineIdle);
+  const solid = page.getByRole("button", { name: "Solid", exact: true });
+  await solid.hover();
+  expect(
+    await solid.evaluate((el) => getComputedStyle(el).backgroundColor),
+  ).toBe(variants.solidIdle);
+});
+
+test.describe("pointer hover fills", () => {
+  test.use({
+    viewport: { width: 1280, height: 844 },
+    isMobile: false,
+    hasTouch: false,
+  });
+
+  test("hover-capable devices still highlight ghost buttons on hover", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    expect(
+      await page.evaluate(() => window.matchMedia("(hover: hover)").matches),
+    ).toBe(true);
+    const button = page.getByRole("button", {
+      name: "Operations",
+      exact: true,
+    });
+    const idle = await button.evaluate(
+      (element) => getComputedStyle(element).backgroundColor,
+    );
+    await button.hover();
+    expect(
+      await button.evaluate(
+        (element) => getComputedStyle(element).backgroundColor,
+      ),
+    ).not.toBe(idle);
+  });
+});

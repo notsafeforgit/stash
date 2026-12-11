@@ -152,6 +152,166 @@
     text-decoration: inherit;
   }
 
+  /* web.css uses bare :hover; touch browsers stick synthetic :hover on the
+     tapped control or the next control mounted at those coordinates. */
+  @media (hover: none) {
+    a:hover {
+      text-decoration-color: inherit;
+    }
+
+    :is(
+      [data-slot="button"],
+      [data-slot="toggle"]:not([data-pressed]),
+      [data-slot="dialog-trigger"],
+      [data-slot="dialog-close"],
+      [data-slot="alert-dialog-trigger"],
+      [data-slot="alert-dialog-close"],
+      [data-slot="drawer-trigger"],
+      [data-slot="drawer-close"],
+      [data-slot="combobox-trigger"],
+      [data-slot="tooltip-trigger"],
+      [data-slot="popover-trigger"],
+      [data-slot="popover-close"],
+      [data-slot="menu-trigger"]:not([data-open])
+    ) {
+      &:hover:not([data-disabled]) {
+        background: var(--ui-background);
+      }
+
+      &[data-variant="solid"]:hover:not([data-disabled]) {
+        background: var(--ui-primary);
+      }
+
+      &[data-variant="destructive"]:hover:not([data-disabled]) {
+        background: color-mix(
+          in oklab,
+          var(--ui-destructive) 8%,
+          var(--ui-background)
+        );
+      }
+    }
+
+    :is(
+      [data-slot="number-input-decrement"],
+      [data-slot="number-input-increment"]
+    ):hover:not([data-disabled]) {
+      background: var(--ui-background);
+    }
+
+    :is(
+      [data-slot="navigation-menu-trigger"],
+      [data-slot="navigation-menu-link"]:not(
+        [data-slot="navigation-menu-content"] *
+      )
+    ):hover:not([data-open], [data-current]) {
+      background: transparent;
+    }
+
+    [data-slot="navigation-menu-content"]
+      [data-slot="navigation-menu-link"]:hover:not([data-highlighted]) {
+      background: transparent;
+    }
+
+    [data-slot="tabs-tab"]:hover:not([data-disabled], [data-selected]) {
+      color: var(--ui-muted-foreground);
+    }
+
+    :is(
+      [data-slot="carousel-previous"],
+      [data-slot="carousel-next"],
+      [data-slot="color-picker-eye-dropper"],
+      [data-slot="file-input-trigger"],
+      [data-slot="toast-action"],
+      [data-slot="toolbar-button"],
+      [data-slot="toolbar-link"]
+    ):hover:not([data-disabled]) {
+      background: var(--ui-background);
+    }
+
+    :is(
+      [data-slot="carousel-previous"],
+      [data-slot="carousel-next"],
+      [data-slot="pagination-previous"],
+      [data-slot="pagination-next"],
+      [data-slot="pagination-link"],
+      [data-slot="color-picker-eye-dropper"],
+      [data-slot="file-input-trigger"],
+      [data-slot="toast-action"],
+      [data-slot="toolbar-button"],
+      [data-slot="toolbar-link"]
+    )[data-variant="solid"]:hover:not([data-disabled]) {
+      background: var(--ui-primary);
+    }
+
+    :is(
+      [data-slot="pagination-link"],
+      [data-slot="pagination-previous"],
+      [data-slot="pagination-next"]
+    ):not([data-variant="solid"]) {
+      &:hover:not([data-disabled], [aria-current="page"], [data-current]) {
+        background: transparent;
+      }
+
+      &:is([aria-current="page"], [data-current]):hover:not([data-disabled]) {
+        background: var(--ui-background);
+      }
+    }
+
+    :is(
+      [data-slot="calendar-previous"],
+      [data-slot="calendar-next"],
+      [data-slot="date-picker-trigger"],
+      [data-slot="date-picker-clear"],
+      [data-slot="password-input-toggle"],
+      [data-slot="input-clear"],
+      [data-slot="file-input-item-remove"],
+      [data-slot="toast-close"]
+    ):hover:not([data-disabled]) {
+      background: transparent;
+      color: var(--ui-muted-foreground);
+    }
+
+    [data-slot="token-input-token-remove"]:hover {
+      color: var(--ui-muted-foreground);
+    }
+
+    [data-slot="calendar-day"]:hover:not(
+      [data-outside],
+      [data-disabled],
+      [data-unavailable],
+      [data-selected],
+      [data-range-middle],
+      [data-range-start],
+      [data-range-end]
+    ) {
+      background: transparent;
+    }
+
+    [data-slot="date-picker-preset"]:hover:not([data-selected]) {
+      background: var(--ui-background);
+    }
+
+    [data-slot="resizable-handle"]:hover:not(
+      [data-hovering],
+      [data-dragging],
+      :focus-visible
+    ) {
+      background: var(--ui-border);
+    }
+
+    [data-slot="segmented-control-item"]:hover:not([data-checked]) {
+      color: var(--ui-muted-foreground);
+    }
+
+    [data-slot="tree-label"]:hover:not(
+      [data-disabled],
+      [data-selected],
+      [data-current]
+    ) {
+      background: transparent;
+    }
+  }
+
   /* web.css draws every popup trigger as a button. A trigger rendered as
      another element, like a truncated card title, or as a lightbox control
      keeps that element's look. Later in the layer, so ties go to this rule. */
@@ -549,12 +709,19 @@ body.mobile-list-view .bottom-tab-bar {
   z-index: 3;
 }
 
-.filter-drag-rail:hover,
 .filter-drag-rail:focus,
 .filter-drag-rail:active {
   background: color-mix(in oklch, var(--color-secondary), white 12%);
   color: color-mix(in oklch, var(--color-foreground), transparent 10%);
   text-decoration: none;
+}
+
+@media (hover: hover) {
+  .filter-drag-rail:hover {
+    background: color-mix(in oklch, var(--color-secondary), white 12%);
+    color: color-mix(in oklch, var(--color-foreground), transparent 10%);
+    text-decoration: none;
+  }
 }
 
 .filter-drag-rail:active {
@@ -571,11 +738,21 @@ body.mobile-list-view .bottom-tab-bar {
   border-color: color-mix(in oklch, var(--filter-depth-color), transparent 50%);
 }
 
-.filter-group-shell > .filter-drag-rail:hover,
 .filter-group-shell > .filter-drag-rail:focus,
 .filter-group-shell > .filter-drag-rail:active {
   background: color-mix(in oklch, var(--filter-depth-color), transparent 45%);
   border-color: color-mix(in oklch, var(--filter-depth-color), transparent 25%);
+}
+
+@media (hover: hover) {
+  .filter-group-shell > .filter-drag-rail:hover {
+    background: color-mix(in oklch, var(--filter-depth-color), transparent 45%);
+    border-color: color-mix(
+      in oklch,
+      var(--filter-depth-color),
+      transparent 25%
+    );
+  }
 }
 
 .filter-group-shell > .filter-drag-rail::before {

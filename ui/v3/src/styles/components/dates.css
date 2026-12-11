@@ -65,8 +65,10 @@
     cursor: pointer;
     user-select: none;
 
-    &:hover:not([aria-disabled="true"]) {
-      background: var(--ui-muted);
+    @media (hover: hover) {
+      &:hover:not([aria-disabled="true"]) {
+        background: var(--ui-muted);
+      }
     }
 
     &[aria-disabled="true"] {

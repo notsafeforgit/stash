@@ -87,8 +87,10 @@
   transition: transform 0.1s ease;
 }
 
-.player-marker-dot:hover {
-  transform: scale(1.4);
+@media (hover: hover) {
+  .player-marker-dot:hover {
+    transform: scale(1.4);
+  }
 }
 
 .player-marker-range {

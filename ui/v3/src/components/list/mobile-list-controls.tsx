@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { Fragment, useState, type Dispatch, type SetStateAction } from "react";
 import { useIntl } from "react-intl";
 import {
   ChevronUp,
@@ -221,7 +221,7 @@ export function MobileListControls({
           }
         >
           {mode === "selection" ? (
-            <>
+            <Fragment key="selection">
               {pageCount > 1 ? (
                 paginationControl
               ) : (
@@ -250,9 +250,10 @@ export function MobileListControls({
               >
                 <X />
               </Button>
-            </>
+            </Fragment>
           ) : mode === "search" ? (
             <MobileSearchRow
+              key="search"
               rowRef={search.rowRef}
               onClose={search.closeSearch}
             >
@@ -265,7 +266,7 @@ export function MobileListControls({
               />
             </MobileSearchRow>
           ) : (
-            <>
+            <Fragment key="browse">
               {!hosted && (
                 <div className="min-w-0 flex-1">
                   {pageCount > 1 ? (
@@ -357,7 +358,7 @@ export function MobileListControls({
                   </DrawerContent>
                 </Drawer>
               )}
-            </>
+            </Fragment>
           )}
         </Row>
       </div>

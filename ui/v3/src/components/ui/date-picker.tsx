@@ -42,6 +42,7 @@ export function DatePicker({
       value={value || null}
       onValueChange={(next) => onChange(typeof next === "string" ? next : "")}
       locale={intl.locale}
+      weekdayFormat="two-letter"
       disabled={disabled}
       unavailable={unavailable}
       className={cn("w-full", className)}

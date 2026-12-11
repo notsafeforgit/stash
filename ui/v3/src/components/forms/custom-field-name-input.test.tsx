@@ -20,6 +20,7 @@ function inputDetails(
     reason,
     event: new Event("input"),
     source: "programmatic",
+    composing: false,
     cancel() {},
     canceled: false,
   };

@@ -56,9 +56,14 @@ type CalendarProps = Omit<
   children?: React.ReactNode;
 };
 
-function Calendar({ captionLayout, children, ...props }: CalendarProps) {
+function Calendar({
+  captionLayout,
+  weekdayFormat = "two-letter",
+  children,
+  ...props
+}: CalendarProps) {
   return (
-    <CalendarRoot {...props}>
+    <CalendarRoot weekdayFormat={weekdayFormat} {...props}>
       {children ?? <CalendarPanel captionLayout={captionLayout} />}
     </CalendarRoot>
   );

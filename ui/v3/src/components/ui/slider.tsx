@@ -21,6 +21,7 @@ function Slider({
   value,
   min = 0,
   max = 100,
+  thumbAlignment = "edge",
   "aria-label": ariaLabel,
   ...props
 }: SliderProps) {
@@ -38,6 +39,7 @@ function Slider({
       value={value}
       min={min}
       max={max}
+      thumbAlignment={thumbAlignment}
       aria-label={singleThumb ? undefined : ariaLabel}
       {...props}
     >

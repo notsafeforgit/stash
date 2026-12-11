@@ -30,7 +30,15 @@ for (const variant of [
       '[data-scroll-restoration-id="collection-detail"]',
     );
     await expect(page.locator("[data-card-id]").first()).toBeAttached();
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          void document.fonts.ready.then(() =>
+            requestAnimationFrame(() => resolve()),
+          );
+        }),
+    );
+    await expect(page.locator("[data-measure-row]")).toHaveCount(0);
     const initialHeight = await scroller.evaluate((el) => el.scrollHeight);
     expect(covers.size).toBeLessThan(16);
     await scroller.evaluate((el) => {
@@ -142,4 +150,77 @@ test("bottom pagination and Back restore complete geometry, including after a re
   await expect
     .poll(() => scroller.evaluate((el) => el.scrollHeight))
     .toBe(resizedHeight);
+});
+
+test("remeasures row heights when web fonts finish loading after mount", async ({
+  page,
+}) => {
+  let releaseFont: (() => void) | undefined;
+  const fontHeld = new Promise<void>((resolve) => {
+    releaseFont = resolve;
+  });
+  let fontRequested = false;
+  await page.route("**/*.woff2", async (route) => {
+    fontRequested = true;
+    await fontHeld;
+    await route.continue();
+  });
+  try {
+    await page.goto("/embedded-list?mixed&p=2", {
+      waitUntil: "domcontentloaded",
+    });
+    const scroller = page.locator(
+      '[data-scroll-restoration-id="collection-detail"]',
+    );
+    await expect(page.locator("[data-card-id]").first()).toBeAttached();
+    await expect(page.locator("[data-measure-row]")).toHaveCount(0);
+    await expect.poll(() => fontRequested).toBe(true);
+    releaseFont?.();
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          void document.fonts.ready.then(() =>
+            requestAnimationFrame(() => resolve()),
+          );
+        }),
+    );
+    await expect(page.locator("[data-measure-row]")).toHaveCount(0);
+    const settledHeight = await scroller.evaluate((el) => el.scrollHeight);
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(page.locator('[data-card-id="40"]')).toBeInViewport();
+    const drift = await scroller.evaluate(async (el) => {
+      let maxDrift = 0;
+      for (let step = 0; step < 6; step++) {
+        const cards = [...el.querySelectorAll<HTMLElement>("[data-card-id]")];
+        const anchor = cards.find(
+          (card) =>
+            card.getBoundingClientRect().bottom >
+            el.getBoundingClientRect().top,
+        );
+        if (!anchor) throw new Error("No visible anchor");
+        const id = anchor.dataset.cardId;
+        const top = anchor.getBoundingClientRect().top;
+        const offset = el.scrollTop;
+        el.scrollTop -= 240;
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        const current = el.querySelector<HTMLElement>(`[data-card-id="${id}"]`);
+        if (!current) throw new Error("Visible anchor was unmounted");
+        maxDrift = Math.max(
+          maxDrift,
+          Math.abs(
+            current.getBoundingClientRect().top - top - (offset - el.scrollTop),
+          ),
+        );
+      }
+      return { height: el.scrollHeight, maxDrift };
+    });
+    expect(Math.abs(drift.height - settledHeight)).toBeLessThanOrEqual(1);
+    expect(drift.maxDrift).toBeLessThan(1);
+  } finally {
+    releaseFont?.();
+  }
 });

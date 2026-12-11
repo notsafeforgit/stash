@@ -172,11 +172,31 @@ export function VirtualizedItemList<TItem extends IHasID>({
   const [scrollMargin, setScrollMargin] = useState(0);
   const cardAspect = useCardAspect();
   const { locale } = useIntl();
+  const fontsWereLoadingRef = useRef(
+    typeof document !== "undefined" &&
+      !!document.fonts &&
+      document.fonts.status !== "loaded",
+  );
   const [fontRevision, setFontRevision] = useState(0);
   useEffect(() => {
-    const loaded = () => setFontRevision((revision) => revision + 1);
-    document.fonts?.addEventListener("loadingdone", loaded);
-    return () => document.fonts?.removeEventListener("loadingdone", loaded);
+    const fonts = document.fonts;
+    if (!fonts) return;
+    let active = true;
+    const loaded = () => {
+      if (!active) return;
+      fontsWereLoadingRef.current = false;
+      setFontRevision((revision) => revision + 1);
+    };
+    fonts.addEventListener("loadingdone", loaded);
+    // WebKit can resolve document.fonts.ready without dispatching loadingdone
+    // for initial @font-face loads, or finish between layout and this effect.
+    if (fontsWereLoadingRef.current || fonts.status !== "loaded") {
+      void fonts.ready.then(loaded);
+    }
+    return () => {
+      active = false;
+      fonts.removeEventListener("loadingdone", loaded);
+    };
   }, []);
   const measurementKey = JSON.stringify([
     scrollContext?.restorationKey,

@@ -29,6 +29,8 @@ func (rs *ingestRoutes) adminRouter() http.Handler {
 	r.Post("/run-consolidations", rs.consolidateSourceRuns)
 	r.Post("/metadata-policy-upgrades", rs.upgradeMetadataWorkerPolicy)
 	r.Get("/metadata-policy-upgrades/{upgrade}", rs.metadataWorkerPolicyUpgrade)
+	r.Get("/source-pacing", rs.sourcePacing)
+	r.Post("/source-pacing/{scope}/resume", rs.resumeSourcePacing)
 	return r
 }
 

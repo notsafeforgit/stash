@@ -196,3 +196,108 @@ func TestSourceRunHTTPScopedOwnershipAndLateEvidence(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), `"state":"cancelled"`)
 }
+
+func TestSourcePacingAdminRoutes(t *testing.T) {
+	config.InitializeEmpty()
+	db := sqlite.NewDatabase()
+	require.NoError(t, db.Open(filepath.Join(t.TempDir(), "pacing.sqlite")))
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	service := ingest.New(db.Repository())
+	routes := &ingestRoutes{service: service, fileIngestion: true}
+	var producer *models.IngestProducer
+	var collection *models.SourceCollection
+	var root *models.MediaRoot
+	binding, err := archive.ProbeMediaRoot(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, service.Repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		var err error
+		producer, err = service.Repo.Ingest.CreateProducer(ctx, "Twitter worker")
+		require.NoError(t, err)
+		root, err = service.Repo.MediaRoot.Put(ctx, models.MediaRootInput{Origin: "review", MediaRootDefinition: models.MediaRootDefinition{Label: "Downloads", State: "active", Binding: binding}})
+		require.NoError(t, err)
+		collection, err = service.Repo.SourceCollection.Put(ctx, models.SourceCollectionInput{SourceCollectionDefinition: models.SourceCollectionDefinition{
+			Label: "Twitter account", Kind: "account", Namespace: "native:twitter", State: "active", TargetURL: "https://x.com/i/user/42", RootUUID: &root.UUID, PathPrefix: "Twitter",
+		}, Origin: "review"})
+		return err
+	}))
+	_, token, err := service.IssueCredential(t.Context(), producer.UUID, []models.IngestScope{{CollectionUUID: collection.UUID, RootUUID: &root.UUID}}, nil)
+	require.NoError(t, err)
+	producerRouter := withIngestRoutes(http.NotFoundHandler(), service, true)
+	admin := chi.NewRouter()
+	admin.Mount("/api/v3/ingest-admin", routes.adminRouter())
+
+	send := func(router http.Handler, method, target, bearer string, body any) *httptest.ResponseRecorder {
+		var payload []byte
+		if body != nil {
+			var marshalErr error
+			payload, marshalErr = json.Marshal(body)
+			require.NoError(t, marshalErr)
+		}
+		r := httptest.NewRequest(method, target, bytes.NewReader(payload))
+		if body != nil {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		if bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+
+	// Producer router must never expose admin pacing routes.
+	require.Equal(t, http.StatusNotFound, send(producerRouter, http.MethodGet, ingestPath+"/source-pacing", token, nil).Code)
+	require.Equal(t, http.StatusNotFound, send(producerRouter, http.MethodPost, ingestPath+"/source-pacing/service:twitter/resume", token, nil).Code)
+
+	// Submit, claim, and defer a Twitter run with challenge to trigger 24h cooldown.
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	runInput := models.SourceRunRequest{
+		RequestUUID: uuid.NewString(), CollectionUUID: collection.UUID, CollectionRevision: collection.Revision,
+		Operation: "download", PolicySHA256: strings.Repeat("a", 64), Window: models.SourceWindow{Until: now}, CooldownSeconds: 5,
+	}
+	w := send(producerRouter, http.MethodPost, ingestPath+"/runs", token, runInput)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var run models.SourceRun
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &run))
+	owner := uuid.NewString()
+	w = send(producerRouter, http.MethodPost, ingestPath+"/runs/"+run.UUID+"/claim", token, map[string]any{"owner_uuid": owner, "policy_sha256": run.PolicySHA256, "lease_seconds": 60})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &run))
+	w = send(producerRouter, http.MethodPost, ingestPath+"/runs/"+run.UUID+"/lease", token, map[string]any{
+		"owner_uuid": owner, "fence": run.Fence, "outcome": models.SourceRunOutcome{State: "deferred", ErrorCode: "challenge"},
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	// GET /api/v3/ingest-admin/source-pacing reports service:twitter paused.
+	w = send(admin, http.MethodGet, "/api/v3/ingest-admin/source-pacing", "", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var pacing []models.SourcePacingState
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &pacing))
+	require.Len(t, pacing, 1)
+	require.Equal(t, "service:twitter", pacing[0].Scope)
+	require.Equal(t, "challenge", pacing[0].Reason)
+	require.True(t, pacing[0].Paused)
+
+	// Validation errors.
+	require.Equal(t, http.StatusBadRequest, send(admin, http.MethodPost, "/api/v3/ingest-admin/source-pacing/invalid/resume", "", nil).Code)
+	require.Equal(t, http.StatusNotFound, send(admin, http.MethodPost, "/api/v3/ingest-admin/source-pacing/service:instagram/resume", "", nil).Code)
+	require.Equal(t, http.StatusBadRequest, send(admin, http.MethodPost, "/api/v3/ingest-admin/source-pacing/service:twitter/resume", "", map[string]any{"unknown": true}).Code)
+
+	// Empty POST body works cleanly (e.g. from iOS Shortcuts) and requeues deferred runs by default.
+	w = send(admin, http.MethodPost, "/api/v3/ingest-admin/source-pacing/service:twitter/resume", "", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resumed models.SourcePacingResumeResult
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resumed))
+	require.Equal(t, "service:twitter", resumed.Scope)
+	require.True(t, resumed.PacingCleared)
+	require.Equal(t, "challenge", resumed.PreviousReason)
+	require.Equal(t, 1, resumed.RequeuedRuns)
+	require.Zero(t, resumed.SkippedRuns)
+
+	// Subsequent JSON call is idempotent.
+	w = send(admin, http.MethodPost, "/api/v3/ingest-admin/source-pacing/service:twitter/resume", "", map[string]any{"requeue_deferred": true})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resumed))
+	require.False(t, resumed.PacingCleared)
+	require.Zero(t, resumed.RequeuedRuns)
+}

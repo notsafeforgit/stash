@@ -38,3 +38,33 @@ func TestSourceScopeUsesContactedServiceInsteadOfCreatorOrMirrorAccount(t *testi
 		require.Error(t, err, raw)
 	}
 }
+
+func TestValidSourceScope(t *testing.T) {
+	for _, scope := range []string{
+		"service:twitter",
+		"service:reddit",
+		"service:instagram",
+		"mirror:coomer",
+		"mirror:kemono",
+		"host:example.org",
+		"host:xn--bcher-kva.example",
+	} {
+		require.True(t, scrape.ValidSourceScope(scope), scope)
+	}
+	for _, scope := range []string{
+		"",
+		"twitter",
+		"service:unknown",
+		"service:twitter ",
+		" service:twitter",
+		"host:",
+		"host:twitter.com",
+		"host:www.example.org",
+		"host:Example.org",
+		"host:example.org/path",
+		"host:example.org:8443",
+		"host:user@example.org",
+	} {
+		require.False(t, scrape.ValidSourceScope(scope), scope)
+	}
+}

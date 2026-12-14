@@ -427,3 +427,127 @@ func TestSourcePacingMigrationPreservesPriorJobsAndRunningOwnership(t *testing.T
 		})
 	}
 }
+
+func TestResumeSourcePacingClearsCredentialPauseAndRequeuesDeferredRuns(t *testing.T) {
+	f := newEnrichmentExecutionFixture(t)
+	twitterA := newPacingDownload(t, f, "https://x.com/i/user/1001")
+	twitterB := newPacingDownload(t, f, "https://x.com/i/user/1002")
+	twitterRejected := newPacingDownload(t, f, "https://x.com/i/user/1003")
+	reddit := newPacingDownload(t, f, "https://www.reddit.com/user/other")
+
+	// A rejected deferral must stay deferred after credential repair.
+	rejectedRunning := twitterRejected.claim(t)
+	require.NotNil(t, rejectedRunning)
+	_, err := twitterRejected.coordinator.Finish(t.Context(), twitterRejected.token, rejectedRunning.Lease(), models.SourceRunOutcome{
+		State:     "deferred",
+		ErrorCode: "source_rejected",
+	})
+	require.NoError(t, err)
+
+	// A challenge deferral pauses service:twitter for 24 hours and defers the run.
+	runningA := twitterA.claim(t)
+	require.NotNil(t, runningA)
+	deferredA, err := twitterA.coordinator.Finish(t.Context(), twitterA.token, runningA.Lease(), models.SourceRunOutcome{
+		State:     "deferred",
+		ErrorCode: "challenge",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "deferred", deferredA.State)
+	require.Equal(t, "challenge", deferredA.ErrorCode)
+	require.Nil(t, twitterB.claim(t), "challenge pause blocks other twitter runs")
+
+	// Rate-limited Reddit pause must not be cleared by credential resume.
+	runningReddit := reddit.claim(t)
+	require.NotNil(t, runningReddit)
+	_, err = reddit.coordinator.Finish(t.Context(), reddit.token, runningReddit.Lease(), models.SourceRunOutcome{
+		State:     "retry",
+		ErrorCode: "rate_limited",
+	})
+	require.NoError(t, err)
+
+	var states []models.SourcePacingState
+	require.NoError(t, f.repo.WithReadTxn(t.Context(), func(ctx context.Context) error {
+		var readErr error
+		states, readErr = f.repo.SourceRun.SourcePacing(ctx, f.now)
+		return readErr
+	}))
+	byScope := map[string]models.SourcePacingState{}
+	for _, s := range states {
+		byScope[s.Scope] = s
+	}
+	require.True(t, byScope["service:twitter"].Paused)
+	require.Equal(t, "challenge", byScope["service:twitter"].Reason)
+	require.True(t, byScope["service:reddit"].Paused)
+	require.Equal(t, "rate_limited", byScope["service:reddit"].Reason)
+
+	// Rate-limited scope returns conflict and stays paused.
+	err = f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		_, resumeErr := f.repo.SourceRun.ResumeSourcePacing(ctx, "service:reddit", true, f.now)
+		return resumeErr
+	})
+	require.ErrorIs(t, err, models.ErrSourceRunConflict)
+
+	// Unknown scope returns nil, nil; invalid scope returns ErrSourceRunInvalid.
+	var unknown *models.SourcePacingResumeResult
+	require.NoError(t, f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		var resumeErr error
+		unknown, resumeErr = f.repo.SourceRun.ResumeSourcePacing(ctx, "service:bluesky", true, f.now)
+		return resumeErr
+	}))
+	require.Nil(t, unknown)
+	err = f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		_, resumeErr := f.repo.SourceRun.ResumeSourcePacing(ctx, "not-a-scope", true, f.now)
+		return resumeErr
+	})
+	require.ErrorIs(t, err, models.ErrSourceRunInvalid)
+
+	// Resume service:twitter without requeueing clears pacing while keeping deferredA deferred.
+	var clearedOnly *models.SourcePacingResumeResult
+	require.NoError(t, f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		var resumeErr error
+		clearedOnly, resumeErr = f.repo.SourceRun.ResumeSourcePacing(ctx, "service:twitter", false, f.now)
+		return resumeErr
+	}))
+	require.NotNil(t, clearedOnly)
+	require.True(t, clearedOnly.PacingCleared)
+	require.Equal(t, "challenge", clearedOnly.PreviousReason)
+	require.NotNil(t, clearedOnly.PreviousAvailableAt)
+	require.Zero(t, clearedOnly.RequeuedRuns)
+	require.NotNil(t, twitterB.claim(t), "queued twitter run becomes claimable immediately")
+
+	// Resume again with requeueDeferred=true is idempotent on pacing and re-queues deferredA.
+	var resumed *models.SourcePacingResumeResult
+	require.NoError(t, f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		var resumeErr error
+		resumed, resumeErr = f.repo.SourceRun.ResumeSourcePacing(ctx, "service:twitter", true, f.now)
+		return resumeErr
+	}))
+	require.NotNil(t, resumed)
+	require.False(t, resumed.PacingCleared)
+	require.Equal(t, 1, resumed.RequeuedRuns)
+	require.Zero(t, resumed.SkippedRuns)
+
+	afterA, err := twitterA.coordinator.Find(t.Context(), twitterA.token, deferredA.UUID)
+	require.NoError(t, err)
+	require.Equal(t, "queued", afterA.State)
+	require.Empty(t, afterA.ErrorCode)
+	require.Zero(t, afterA.Failures)
+	require.Equal(t, deferredA.Revision+1, afterA.Revision)
+	require.NotNil(t, twitterA.claim(t), "requeued run clears target cooldown and is immediately claimable")
+
+	afterRejected, err := twitterRejected.coordinator.Find(t.Context(), twitterRejected.token, twitterRejected.run.UUID)
+	require.NoError(t, err)
+	require.Equal(t, "deferred", afterRejected.State)
+	require.Equal(t, "source_rejected", afterRejected.ErrorCode)
+
+	// A second full resume is a no-op.
+	var second *models.SourcePacingResumeResult
+	require.NoError(t, f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		var resumeErr error
+		second, resumeErr = f.repo.SourceRun.ResumeSourcePacing(ctx, "service:twitter", true, f.now)
+		return resumeErr
+	}))
+	require.NotNil(t, second)
+	require.False(t, second.PacingCleared)
+	require.Zero(t, second.RequeuedRuns)
+}

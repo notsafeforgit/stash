@@ -325,3 +325,138 @@ func maxTime(a, b time.Time) time.Time {
 	}
 	return a
 }
+
+type sourcePacingRow struct {
+	Scope           string `db:"scope"`
+	AvailableAtMS   int64  `db:"available_at_ms"`
+	LastStartedAtMS int64  `db:"last_started_at_ms"`
+	Reason          string `db:"reason"`
+}
+
+func (s *SourceRunStore) SourcePacing(ctx context.Context, now time.Time) ([]models.SourcePacingState, error) {
+	if !validJobTime(now) {
+		return nil, models.ErrSourceRunInvalid
+	}
+	var rows []sourcePacingRow
+	if err := dbWrapper.Select(ctx, &rows, "SELECT scope,available_at_ms,last_started_at_ms,reason FROM source_pacing ORDER BY scope"); err != nil {
+		return nil, err
+	}
+	nowMS := now.UnixMilli()
+	ret := make([]models.SourcePacingState, 0, len(rows))
+	for _, row := range rows {
+		item := models.SourcePacingState{
+			Scope:  row.Scope,
+			Reason: row.Reason,
+			Paused: row.AvailableAtMS > nowMS,
+		}
+		if row.AvailableAtMS > 0 {
+			at := time.UnixMilli(row.AvailableAtMS).UTC()
+			item.AvailableAt = &at
+		}
+		if row.LastStartedAtMS > 0 {
+			started := time.UnixMilli(row.LastStartedAtMS).UTC()
+			item.LastStartedAt = &started
+		}
+		ret = append(ret, item)
+	}
+	return ret, nil
+}
+
+// ResumeSourcePacing clears an active authentication/challenge pause on scope
+// after the owner refreshes external credentials, and optionally re-queues
+// deferred download runs held for authentication/challenge on that scope.
+// Rate-limit pauses and unrelated run deferrals remain untouched.
+func (s *SourceRunStore) ResumeSourcePacing(ctx context.Context, scope string, requeueDeferred bool, now time.Time) (*models.SourcePacingResumeResult, error) {
+	if err := managedArchiveJobWrite(ctx); err != nil {
+		return nil, err
+	}
+	if !scrape.ValidSourceScope(scope) || !validJobTime(now) {
+		return nil, models.ErrSourceRunInvalid
+	}
+	var current sourcePacingRow
+	err := dbWrapper.Get(ctx, &current, "SELECT scope,available_at_ms,last_started_at_ms,reason FROM source_pacing WHERE scope=?", scope)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	nowMS := now.UnixMilli()
+	paused := current.AvailableAtMS > nowMS
+	credentialPause := current.Reason == "authentication" || current.Reason == "challenge"
+	if paused && !credentialPause {
+		return nil, models.ErrSourceRunConflict
+	}
+	result := &models.SourcePacingResumeResult{Scope: scope}
+	if paused {
+		if _, err := dbWrapper.Exec(ctx, "UPDATE source_pacing SET available_at_ms=0,reason='' WHERE scope=?", scope); err != nil {
+			return nil, err
+		}
+		prev := time.UnixMilli(current.AvailableAtMS).UTC()
+		result.PacingCleared = true
+		result.PreviousReason = current.Reason
+		result.PreviousAvailableAt = &prev
+	} else if credentialPause {
+		if _, err := dbWrapper.Exec(ctx, "UPDATE source_pacing SET reason='' WHERE scope=?", scope); err != nil {
+			return nil, err
+		}
+	}
+	if !requeueDeferred {
+		return result, nil
+	}
+	var rows []sourceRunRow
+	err = dbWrapper.Select(ctx, &rows, `SELECT r.* FROM source_runs r
+ JOIN source_run_pacing p ON p.run_uuid=r.uuid
+ WHERE r.state='deferred' AND r.error_code IN ('authentication','challenge')
+  AND NOT EXISTS(SELECT 1 FROM source_run_consolidations c WHERE c.source_uuid=r.uuid)
+  AND (EXISTS(SELECT 1 FROM source_run_attempt_failures f WHERE f.run_uuid=r.uuid AND f.fence=r.fence
+    AND f.scope=? AND f.error_code IN ('authentication','challenge'))
+   OR (p.scope=? AND NOT EXISTS(SELECT 1 FROM source_run_attempt_failures f WHERE f.run_uuid=r.uuid AND f.fence=r.fence)))
+ ORDER BY r.id`, scope, scope)
+	if err != nil {
+		return nil, err
+	}
+	type releasedCooldown struct {
+		uuid            string
+		prevAvailableMS int64
+	}
+	released := make([]releasedCooldown, 0, len(rows))
+	for _, row := range rows {
+		r, err := row.resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if _, _, err := sourceRunDefinition(ctx, r); err != nil {
+			if errors.Is(err, models.ErrSourceDefinitionConflict) {
+				result.SkippedRuns++
+				continue
+			}
+			return nil, err
+		}
+		active, err := sourceRunSubscriptionActive(ctx, r.UUID)
+		if err != nil {
+			return nil, err
+		}
+		if !active {
+			result.SkippedRuns++
+			continue
+		}
+		if _, err := dbWrapper.Exec(ctx, "UPDATE source_runs SET state='queued',failures=0,error_code='',available_at_ms=?,revision=revision+1,updated_at_ms=? WHERE uuid=?", nowMS, nowMS, r.UUID); err != nil {
+			return nil, err
+		}
+		if _, err := dbWrapper.Exec(ctx, "INSERT INTO source_run_reviews(run_uuid,revision,action,created_at_ms) VALUES(?,?,'retry',?)", r.UUID, r.Revision+1, nowMS); err != nil {
+			return nil, err
+		}
+		released = append(released, releasedCooldown{uuid: r.UUID, prevAvailableMS: r.AvailableAt.UnixMilli()})
+		result.RequeuedRuns++
+	}
+	for _, item := range released {
+		if _, err := dbWrapper.Exec(ctx, `UPDATE source_run_cooldowns SET available_at_ms=?
+ WHERE target_key=(SELECT target_key FROM source_runs WHERE uuid=?) AND available_at_ms=?
+ AND NOT EXISTS(SELECT 1 FROM source_runs r WHERE r.target_key=source_run_cooldowns.target_key
+ AND r.uuid!=? AND r.state IN ('queued','deferred','running') AND r.available_at_ms>?)`, nowMS, item.uuid, item.prevAvailableMS, item.uuid, nowMS); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}

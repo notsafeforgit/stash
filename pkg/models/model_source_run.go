@@ -167,6 +167,23 @@ type SourceRunConsolidation struct {
 	CreatedAt    time.Time `json:"created_at"`
 }
 
+type SourcePacingState struct {
+	Scope         string     `json:"scope"`
+	AvailableAt   *time.Time `json:"available_at,omitempty"`
+	LastStartedAt *time.Time `json:"last_started_at,omitempty"`
+	Reason        string     `json:"reason,omitempty"`
+	Paused        bool       `json:"paused"`
+}
+
+type SourcePacingResumeResult struct {
+	Scope               string     `json:"scope"`
+	PacingCleared       bool       `json:"pacing_cleared"`
+	PreviousReason      string     `json:"previous_reason,omitempty"`
+	PreviousAvailableAt *time.Time `json:"previous_available_at,omitempty"`
+	RequeuedRuns        int        `json:"requeued_runs"`
+	SkippedRuns         int        `json:"skipped_runs"`
+}
+
 var (
 	ErrSourceRunDependency = errors.New("source run is awaiting its attachment failure receipt")
 	ErrSourceRunInvalid    = errors.New("invalid source run request")
@@ -200,5 +217,7 @@ type SourceRunReaderWriter interface {
 	UpgradePolicy(context.Context, SourceRunPolicyUpgradeInput, time.Time) (*SourceRunPolicyUpgrade, error)
 	PolicyUpgrade(context.Context, string) (*SourceRunPolicyUpgrade, error)
 	Consolidate(context.Context, SourceRunConsolidationInput, time.Time) (*SourceRunConsolidation, error)
+	SourcePacing(context.Context, time.Time) ([]SourcePacingState, error)
+	ResumeSourcePacing(context.Context, string, bool, time.Time) (*SourcePacingResumeResult, error)
 	Recover(context.Context, time.Time, int) (int, error)
 }

@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"io"
+	"mime"
 	"net/http"
 	"time"
 
@@ -259,4 +261,62 @@ func (rs *ingestRoutes) reportRunSource(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ingestJSON(w, http.StatusOK, map[string]bool{"recorded": true})
+}
+
+func (rs *ingestRoutes) sourcePacing(w http.ResponseWriter, r *http.Request) {
+	var result []models.SourcePacingState
+	err := rs.service.Repo.WithReadTxn(r.Context(), func(ctx context.Context) error {
+		var err error
+		result, err = rs.service.Repo.SourceRun.SourcePacing(ctx, time.Now())
+		return err
+	})
+	if err != nil {
+		ingestError(w, err)
+		return
+	}
+	ingestJSON(w, http.StatusOK, result)
+}
+
+func (rs *ingestRoutes) resumeSourcePacing(w http.ResponseWriter, r *http.Request) {
+	requeueDeferred := true
+	if r.Body != nil {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1024))
+		if err != nil {
+			ingestError(w, ingest.ErrInvalid)
+			return
+		}
+		if len(body) > 0 {
+			mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil || mediaType != "application/json" || r.Header.Get("Content-Encoding") != "" {
+				ingestError(w, ingest.ErrInvalid)
+				return
+			}
+			var input struct {
+				RequeueDeferred *bool `json:"requeue_deferred"`
+			}
+			if err := ingest.StrictJSON(body, 1024, &input); err != nil {
+				ingestError(w, err)
+				return
+			}
+			if input.RequeueDeferred != nil {
+				requeueDeferred = *input.RequeueDeferred
+			}
+		}
+	}
+	scope := chi.URLParam(r, "scope")
+	var result *models.SourcePacingResumeResult
+	err := rs.service.Repo.WithTxn(r.Context(), func(ctx context.Context) error {
+		var err error
+		result, err = rs.service.Repo.SourceRun.ResumeSourcePacing(ctx, scope, requeueDeferred, time.Now())
+		return err
+	})
+	if err != nil {
+		ingestError(w, err)
+		return
+	}
+	if result == nil {
+		ingestError(w, ingest.ErrNotFound)
+		return
+	}
+	ingestJSON(w, http.StatusOK, result)
 }

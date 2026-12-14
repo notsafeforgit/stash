@@ -165,6 +165,14 @@ not be inferred from the same generic `not_found` response.
 
 Authentication/challenge, invalid configuration and rejected source metadata
 remain explicit attention states. They are not treated as inaccessible accounts.
+Application-authenticated `GET /api/v3/ingest-admin/source-pacing` lists current
+per-service pacing states, and `POST /api/v3/ingest-admin/source-pacing/{scope}/resume`
+clears an active `authentication` or `challenge` cooldown on `{scope}` after the
+owner refreshes external worker credentials. By default (`requeue_deferred: true`,
+or an empty POST body), it also re-queues active deferred download runs held for
+`authentication` or `challenge` on that scope and releases their target cooldowns,
+leaving `rate_limited` pauses and unrelated deferrals untouched. Website cookies
+and credentials never enter Stash.
 
 Redgifs listing throttles retain the shared HTTP backoff across successful
 authentication and individual-media requests. After the cooldown, those requests

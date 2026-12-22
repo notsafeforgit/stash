@@ -142,4 +142,14 @@ test("the mobile filter sheet fits above the on-screen keyboard", async ({
     expect(box.y).toBeGreaterThanOrEqual(offsetTop);
     expect(box.y + box.height).toBeLessThanOrEqual(offsetTop + 464);
   }
+  // Leaving the text field restores the sheet to the bottom even if iOS leaves
+  // visualViewport stale after dismissal.
+  await field.blur();
+  const sheet = page.getByRole("dialog", { name: "Filters", exact: true });
+  await expect
+    .poll(async () => {
+      const box = await sheet.boundingBox();
+      return box ? Math.round(box.y + box.height) : null;
+    })
+    .toBe(844);
 });

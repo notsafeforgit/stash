@@ -99,13 +99,37 @@
 
   /* The drawer's safe-area bottom and sides come from its wrapper's utilities.
      web.css's six-unit padding would add to them. Viewport units ignore the
-     on-screen keyboard, so heights cap at the visible part the drawer reports. */
+     on-screen keyboard, so heights cap at the visible part while typing. */
   [data-slot="drawer-content"] {
+    --drawer-max-height: calc(100dvh - var(--safe-area-top, 0px));
+    padding: 0;
+
+    &[data-side="bottom"] {
+      margin-top: auto;
+    }
+  }
+
+  [data-slot="drawer-viewport"][data-keyboard]:has(
+      input:focus:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="range"],
+        [type="button"],
+        [type="submit"],
+        [type="reset"],
+        [type="file"],
+        [type="color"],
+        [type="image"],
+        [type="hidden"]
+      ),
+      textarea:focus,
+      [contenteditable]:not([contenteditable="false"]):focus
+    )
+    > [data-slot="drawer-content"] {
     --drawer-max-height: calc(
       var(--visual-viewport-height, 100svh) -
       var(--safe-area-top, 0px)
     );
-    padding: 0;
   }
 
   /* Sheets trap focus without ui-sdk's scroll lock, so a drag on the backdrop
@@ -173,4 +197,37 @@
   [data-slot="dialog-content"][data-side="right"] {
     padding-inline: var(--safe-area-left) var(--safe-area-right);
   }
+}
+
+/* iOS Safari swipe-back can collapse a top-layer popover's auto height or leave
+   a stale keyboard inset. Size explicitly and inset only while typing. */
+[data-slot="drawer-viewport"] {
+  /* biome-ignore lint/complexity/noImportantStyles: overrides ui-sdk inline viewport geometry */
+  inset: 0 !important;
+  /* biome-ignore lint/complexity/noImportantStyles: overrides ui-sdk inline viewport geometry */
+  width: 100% !important;
+  /* biome-ignore lint/complexity/noImportantStyles: overrides ui-sdk inline viewport geometry */
+  height: 100dvh !important;
+}
+
+[data-slot="drawer-viewport"][data-keyboard]:has(
+  input:focus:not(
+    [type="checkbox"],
+    [type="radio"],
+    [type="range"],
+    [type="button"],
+    [type="submit"],
+    [type="reset"],
+    [type="file"],
+    [type="color"],
+    [type="image"],
+    [type="hidden"]
+  ),
+  textarea:focus,
+  [contenteditable]:not([contenteditable="false"]):focus
+) {
+  /* biome-ignore lint/complexity/noImportantStyles: overrides ui-sdk inline viewport geometry */
+  bottom: var(--keyboard-inset, 0px) !important;
+  /* biome-ignore lint/complexity/noImportantStyles: overrides ui-sdk inline viewport geometry */
+  height: calc(100dvh - var(--keyboard-inset, 0px)) !important;
 }

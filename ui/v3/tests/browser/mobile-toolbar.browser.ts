@@ -809,6 +809,45 @@ test("mobile sheets focus themselves and leave the page un-inert", async ({
   }
 });
 
+test("mobile sheets stay anchored to the bottom when visualViewport reports a stale inset without a focused text field", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/lightbox-list?kind=scene");
+  await page.evaluate(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) throw new Error("Missing visual viewport");
+    Object.defineProperty(viewport, "height", {
+      configurable: true,
+      get: () => 500,
+    });
+    Object.defineProperty(viewport, "offsetTop", {
+      configurable: true,
+      get: () => 0,
+    });
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  for (const [control, title] of [
+    ["Open navigation menu", "Navigation"],
+    ["View options", "View options"],
+  ]) {
+    await page.getByRole("button", { name: control, exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: title, exact: true });
+    await expect(sheet).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await sheet.boundingBox();
+        return box ? Math.round(box.y + box.height) : null;
+      })
+      .toBe(844);
+    const box = await sheet.boundingBox();
+    if (!box) throw new Error(`Missing ${title} sheet`);
+    expect(box.y).toBeGreaterThan(100);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  }
+});
+
 // Sheets hold their slide with a future start time, then move it. Safari's
 // threaded animations miss that move unless the current time is set again.
 test("moving an animation's start time keeps it on schedule", async ({

@@ -113,7 +113,7 @@ func serveV3HLSMasterManifestHEVC(sm *StreamManager, w http.ResponseWriter, r *h
 	encoding := liveHEVCHLSEncoding(width, height, vf.FrameRateFinite())
 	var probe *VideoFile
 	if sm.ffprobe != nil {
-		probe, _ = sm.ffprobe.NewVideoFile(vf.Path)
+		probe, _ = sm.probeVideoFileCached(vf)
 	}
 	videoURL := hlsMasterTrackURL(r, TrackVideo)
 	var audioURL string

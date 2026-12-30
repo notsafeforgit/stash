@@ -164,3 +164,191 @@ func TestV3ProbeAndFullHWCachesReuseResultsAcrossStreams(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "1\n1\n", string(ffmpegLines))
 }
+
+func TestV3ManifestReusesCachedProbeAndRecordsStartHint(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "clip.mp4")
+	require.NoError(t, os.WriteFile(path, []byte("clip-v1"), 0o600))
+
+	probeCountFile := filepath.Join(dir, "ffprobe.count")
+	probeScript := filepath.Join(dir, "ffprobe")
+	require.NoError(t, os.WriteFile(probeScript, []byte("#!/bin/sh\n"+
+		"if [ \"$1\" = -version ]; then echo \"ffprobe version 7.1\"; exit 0; fi\n"+
+		"echo 1 >> \""+probeCountFile+"\"\n"+
+		"cat <<'EOF'\n"+
+		`{"streams":[{"codec_type":"video","codec_name":"h264","width":640,"height":360,"r_frame_rate":"30/1"}],"format":{"duration":"120.0","size":"7"}}`+
+		"\nEOF\n"), 0o700))
+
+	sm := NewStreamManager(dir, NewEncoder("ffmpeg"), NewFFProbe(probeScript), encodingTestConfig{}, nil)
+	t.Cleanup(sm.Shutdown)
+	vf := &models.VideoFile{BaseFile: &models.BaseFile{ID: 99, Path: path}, Width: 640, Height: 360, Duration: 120, FrameRate: 30}
+
+	// Serve two media manifests (main + scrub) and probeSourceInfo: all share one ffprobe run.
+	for _, rawURL := range []string{
+		"/scene/1/stream.m3u8/video.m3u8?stream_session=main",
+		"/scene/1/stream.scrub.m3u8/video.m3u8?stream_session=scrub1&start=42.5",
+	} {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", rawURL, nil)
+		sm.ServeV3Manifest(w, r, V3StreamTypeHLSScrub, vf, "LOW")
+		require.Equal(t, 200, w.Code)
+	}
+	_ = sm.probeSourceInfoCached(vf)
+
+	probeLines, err := os.ReadFile(probeCountFile)
+	require.NoError(t, err)
+	require.Equal(t, "1\n", string(probeLines), "manifests and source-info probe must share one cached ffprobe call")
+
+	hint, ok := sm.v3StartHints.Get(v3StreamSessionKey{fileID: 99, session: "scrub1"})
+	require.True(t, ok)
+	require.Equal(t, 21, hint)
+}
+
+func TestV3ScrubCachedSegmentServesImmediately(t *testing.T) {
+	cacheDir := t.TempDir()
+	// Construct StreamManager without background monitor goroutine so a cached
+	// segment can only succeed if ServeV3Segment serves it directly.
+	sm := &StreamManager{
+		cacheDir:         cacheDir,
+		config:           encodingTestConfig{},
+		v3RunningStreams: make(map[string]*v3RunningStream),
+	}
+	vf := &models.VideoFile{BaseFile: &models.BaseFile{ID: 7, Path: "clip.mp4"}, Duration: 60, FrameRate: 30}
+	dir := V3StreamTypeHLSScrub.SessionDir("hash1", 240, "sess1")
+	outputDir := filepath.Join(cacheDir, dir)
+	require.NoError(t, os.MkdirAll(outputDir, 0o755))
+	payload := []byte("cached-fmp4-segment-bytes")
+	require.NoError(t, os.WriteFile(filepath.Join(outputDir, "video_5.m4s"), payload, 0o600))
+	sm.v3RunningStreams[dir] = &v3RunningStream{
+		dir:              dir,
+		session:          "sess1",
+		streamType:       V3StreamTypeHLSScrub,
+		vf:               vf,
+		maxTranscodeSize: 240,
+		outputDir:        outputDir,
+		lastAccessed:     time.Now(),
+	}
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/scene/7/stream.scrub.m3u8/video/5.m4s?stream_session=sess1", nil)
+	sm.ServeV3Segment(w, r, V3StreamOptions{
+		StreamType: V3StreamTypeHLSScrub,
+		VideoFile:  vf,
+		Resolution: "LOW",
+		Hash:       "hash1",
+		Track:      TrackVideo,
+		Segment:    "5",
+	})
+	require.Equal(t, 200, w.Code)
+	require.Equal(t, payload, w.Body.Bytes())
+	require.Contains(t, w.Header().Get("Cache-Control"), "immutable")
+}
+
+func TestV3ScrubMaxSegmentGapRestartsSooner(t *testing.T) {
+	sm := &StreamManager{}
+	newStream := func(streamType *V3StreamType) (*v3RunningStream, *bool) {
+		cancelled := false
+		tp := &v3TranscodeProcess{
+			start:    0,
+			tracks:   []Track{TrackVideo},
+			progress: map[Track]int{TrackVideo: 10},
+			cancel:   func() { cancelled = true },
+		}
+		return &v3RunningStream{streamType: streamType, tp: tp}, &cancelled
+	}
+
+	// Scrub jumps 3 segments ahead (> v3ScrubMaxSegmentGap=2): restarts immediately.
+	scrubStream, scrubCancelled := newStream(V3StreamTypeHLSScrub)
+	require.True(t, sm.ensureV3Transcode(scrubStream, &v3WaitingSegment{idx: 13}))
+	require.True(t, *scrubCancelled)
+
+	// Scrub jumps 2 segments ahead (<= v3ScrubMaxSegmentGap): keeps encoding.
+	scrubNear, scrubNearCancelled := newStream(V3StreamTypeHLSScrub)
+	require.False(t, sm.ensureV3Transcode(scrubNear, &v3WaitingSegment{idx: 12}))
+	require.False(t, *scrubNearCancelled)
+
+	// Normal playback allows up to maxSegmentGap (5) before restarting.
+	hlsStream, hlsCancelled := newStream(V3StreamTypeHLS)
+	require.False(t, sm.ensureV3Transcode(hlsStream, &v3WaitingSegment{idx: 15}))
+	require.False(t, *hlsCancelled)
+}
+
+func TestV3ScrubHDRToneMappingMatchesStillAndIsFrameConsistent(t *testing.T) {
+	encoderPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg required")
+	}
+	probePath, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("ffprobe required")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+
+	// Verify VAAPI fullhw scrub filter scales in 10-bit before software tone mapping
+	// and never uses tonemap_opencl's temporal peak/average detector.
+	enc := NewEncoder(encoderPath)
+	hlg := colorTransferHLG
+	vaapiVf := &models.VideoFile{Width: 3840, Height: 2160, ColorTransfer: &hlg}
+	vaapiFilter, ok := enc.hlsScrubHDRFilter(VideoCodecV264, vaapiVf, 240, colorMetadataFromModel(vaapiVf), true)
+	require.True(t, ok)
+	require.Contains(t, string(vaapiFilter), "scale_vaapi=w=426:h=240:format=p010,hwdownload,format=p010")
+	require.Contains(t, string(vaapiFilter), "tonemap=mobius:param=0.3:desat=2")
+	require.NotContains(t, string(vaapiFilter), "tonemap_opencl")
+
+	for _, transfer := range []string{colorTransferHLG, colorTransferPQ} {
+		t.Run(transfer, func(t *testing.T) {
+			dir := t.TempDir()
+			source := filepath.Join(dir, "hdr.mkv")
+			out, err := exec.CommandContext(ctx, encoderPath, "-v", "error", "-f", "lavfi",
+				"-i", "nullsrc=s=640x360:r=30,format=yuv420p10le,geq=lum=512:cb=512:cr=512,setparams=color_primaries=bt2020:color_trc="+transfer+":colorspace=bt2020nc:range=tv",
+				"-t", "2.1", "-c:v", "libx265", "-preset", "ultrafast", "-g", "60",
+				"-x265-params", "log-level=error:pools=1:frame-threads=1:colorprim=bt2020:transfer="+transfer+":colormatrix=bt2020nc",
+				"-color_primaries", "bt2020", "-color_trc", transfer, "-colorspace", "bt2020nc", "-color_range", "tv",
+				source).CombinedOutput()
+			require.NoError(t, err, "%s", out)
+
+			trc := transfer
+			vf := &models.VideoFile{BaseFile: &models.BaseFile{Path: source}, Width: 640, Height: 360, FrameRate: 30, VideoCodec: Hevc, Duration: 2.1, ColorTransfer: &trc}
+			sm := &StreamManager{encoder: enc, ffprobe: NewFFProbe(probePath), config: encodingTestConfig{}, context: ctx}
+			outputDir := t.TempDir()
+			stream := &v3RunningStream{streamType: V3StreamTypeHLSScrub, vf: vf, outputDir: outputDir, maxTranscodeSize: 240}
+			args := stream.makeStreamArgs(sm, 0)
+			// Software scrub path scales to 240p before tone mapping.
+			argsJoined := ""
+			for _, a := range args {
+				argsJoined += " " + a
+			}
+			require.Contains(t, argsJoined, "scale=-2:240,zscale=t=linear")
+
+			out, err = exec.CommandContext(ctx, encoderPath, args...).CombinedOutput()
+			require.NoError(t, err, "%s", out)
+
+			initBytes, err := os.ReadFile(filepath.Join(outputDir, ".init_video.mp4"))
+			require.NoError(t, err)
+			segBytes, err := os.ReadFile(filepath.Join(outputDir, ".video_0.m4s"))
+			require.NoError(t, err)
+			joined := filepath.Join(dir, "scrub.mp4")
+			require.NoError(t, os.WriteFile(joined, append(initBytes, segBytes...), 0o600))
+
+			// Decode first 10 frames of scrub segment and verify frame 0 matches later frames.
+			rawVideo, err := exec.CommandContext(ctx, encoderPath, "-v", "error", "-i", joined, "-frames:v", "10", "-pix_fmt", "rgb24", "-f", "rawvideo", "-").Output()
+			require.NoError(t, err)
+			frameBytes := 426 * 240 * 3
+			require.GreaterOrEqual(t, len(rawVideo), frameBytes*10)
+			frame0Luma := int(rawVideo[0])
+			frame9Luma := int(rawVideo[frameBytes*9])
+			require.InDelta(t, frame0Luma, frame9Luma, 2, "frame 0 and later frames must have identical tone-mapped brightness")
+
+			// Compare against Tier 1 keyframe still.
+			stillFilter := keyframeStillFilter(vf, colorMetadataFromModel(vf), 240)
+			still, err := enc.extractKeyframeStill(ctx, source, 0, true, stillFilter, 5*time.Second)
+			require.NoError(t, err)
+			stillPath := filepath.Join(dir, "still.jpg")
+			require.NoError(t, os.WriteFile(stillPath, still.jpeg, 0o600))
+			rawStill, err := exec.CommandContext(ctx, encoderPath, "-v", "error", "-i", stillPath, "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-").Output()
+			require.NoError(t, err)
+			require.InDelta(t, int(rawStill[0]), frame0Luma, 4, "scrub stream must match keyframe still tone mapping")
+		})
+	}
+}

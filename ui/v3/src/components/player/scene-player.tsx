@@ -725,7 +725,7 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
     scrubKeyframes,
     scrubActive,
     scrubChannel,
-    scrubPreviewPending,
+    scrubPendingStore,
     handleScrubReady,
     handleScrubFailure,
     seekDisplayTarget,
@@ -1199,7 +1199,7 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
                 offsetStart={effectiveOffsetStart}
                 onSeek={effectiveOnSeek}
                 onSeekPreview={handleClipSeekPreview}
-                previewPending={scrubPreviewPending}
+                previewPendingStore={scrubPendingStore}
                 onSeekBy={handleSeekBy}
                 onPause={handlePause}
                 disableSeekArrows={disableSeekArrows}
@@ -1240,7 +1240,7 @@ export const ScenePlayer: React.FC<ScenePlayerProps> = ({
               activeSource={activeSource}
               seek={handleSeek}
               previewSeek={handleSeekPreview}
-              previewPending={scrubPreviewPending}
+              previewPendingStore={scrubPendingStore}
               seekBy={handleSeekBy}
               play={handlePlay}
               pause={handlePause}

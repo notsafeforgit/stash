@@ -38,11 +38,24 @@ type StreamManager struct {
 	runningStreams    map[string]*runningStream
 	v3RunningStreams  map[string]*v3RunningStream
 	v3ClosedSessions  map[v3StreamSessionKey]time.Time
+	v3ProbeCache      *lru.Cache[v3FileIdentity, *VideoFile]
 	v3SourceInfoCache *lru.Cache[v3SourceInfoCacheKey, v3SourceInfo]
 	v3FullHWCache     *lru.Cache[v3FullHWCacheKey, bool]
+	v3StartHints      *lru.Cache[v3StreamSessionKey, int]
+	v3MonitorWake     chan struct{}
 	streamsMutex      sync.Mutex
 	downloadProgress  downloadProgressStore
 	keyframes         *keyframeService
+}
+
+func (sm *StreamManager) wakeV3Monitor() {
+	if sm.v3MonitorWake == nil {
+		return
+	}
+	select {
+	case sm.v3MonitorWake <- struct{}{}:
+	default:
+	}
 }
 
 type StreamManagerConfig interface {
@@ -59,8 +72,10 @@ func NewStreamManager(cacheDir string, encoder *FFMpeg, ffprobe *FFProbe, config
 
 	ctx, cancel := context.WithCancel(context.Background())
 
+	probeCache, _ := lru.New[v3FileIdentity, *VideoFile](512)
 	sourceInfoCache, _ := lru.New[v3SourceInfoCacheKey, v3SourceInfo](512)
 	fullHWCache, _ := lru.New[v3FullHWCacheKey, bool](512)
+	startHints, _ := lru.New[v3StreamSessionKey, int](512)
 
 	ret := &StreamManager{
 		cacheDir:          cacheDir,
@@ -72,17 +87,49 @@ func NewStreamManager(cacheDir string, encoder *FFMpeg, ffprobe *FFProbe, config
 		cancelFunc:        cancel,
 		runningStreams:    make(map[string]*runningStream),
 		v3RunningStreams:  make(map[string]*v3RunningStream),
+		v3ProbeCache:      probeCache,
 		v3SourceInfoCache: sourceInfoCache,
 		v3FullHWCache:     fullHWCache,
+		v3StartHints:      startHints,
+		v3MonitorWake:     make(chan struct{}, 1),
 		keyframes:         newKeyframeService(ctx, encoder, ffprobe),
 	}
 
 	go func() {
+		ticker := time.NewTicker(monitorInterval)
+		defer ticker.Stop()
 		for {
 			select {
-			case <-time.After(monitorInterval):
+			case <-ticker.C:
 				ret.monitorStreams()
-				ret.monitorV3Streams()
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	go func() {
+		timer := time.NewTimer(monitorInterval)
+		defer timer.Stop()
+		run := func() {
+			if ret.monitorV3Streams() {
+				timer.Reset(v3ActiveMonitorInterval)
+			} else {
+				timer.Reset(monitorInterval)
+			}
+		}
+		for {
+			select {
+			case <-timer.C:
+				run()
+			case <-ret.v3MonitorWake:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				run()
 			case <-ctx.Done():
 				return
 			}

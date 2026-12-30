@@ -137,12 +137,12 @@ it("anchors successive touch zooms and commits the precise time", async () => {
   await pointer(slider, "pointerdown");
   expect(time(slider)).toBe(60);
   expect(preview).not.toHaveBeenCalled();
-  await wait(2650);
+  await wait(1700);
   expect(time(slider)).toBe(60);
   expect(slider.hasAttribute("data-precision")).toBe(true);
   expect(preview).toHaveBeenLastCalledWith(60);
   expect(seek).not.toHaveBeenCalled();
-  await wait(2000);
+  await wait(1200);
   // 120 seconds -> 30 -> 7.5. A quarter-width move now seeks 1.875s.
   const x = 300;
   const y = 200;
@@ -152,7 +152,7 @@ it("anchors successive touch zooms and commits the precise time", async () => {
   expect(seek).toHaveBeenCalledExactlyOnceWith(61.875);
   expect(slider.hasAttribute("data-precision")).toBe(false);
   expect(slider.hasAttribute("data-dragging")).toBe(false);
-  await wait(2000);
+  await wait(1200);
   expect(vibrate).toHaveBeenCalledTimes(2);
   await pointer(slider, "pointerdown", 100, 100);
   expect(time(slider)).toBe(30);
@@ -161,34 +161,41 @@ it("anchors successive touch zooms and commits the precise time", async () => {
 it("starts the stationary preview before counting a deliberate zoom hold", async () => {
   const slider = await render({ duration: 132 });
   await pointer(slider, "pointerdown");
-  await wait(649);
+  await wait(499);
   expect(preview).not.toHaveBeenCalled();
   await wait(1);
   expect(preview).toHaveBeenLastCalledWith(66);
   expect(vibrate).not.toHaveBeenCalled();
-  await wait(1999);
+  expect(slider.querySelector("[data-position-scrubber-dwell]")).not.toBeNull();
+  await wait(1199);
   expect(slider.hasAttribute("data-precision")).toBe(false);
   await wait(1);
   expect(vibrate).toHaveBeenCalledTimes(1);
-  await wait(1999);
+  await wait(1199);
   expect(vibrate).toHaveBeenCalledTimes(1);
   await wait(1);
   expect(vibrate).toHaveBeenCalledTimes(2);
   expect(time(slider)).toBe(66);
 });
 
-it("tolerates jitter but restarts the dwell after cumulative deliberate movement", async () => {
+it("tolerates jitter without restarting dwell or spamming remote seeks, and restarts after deliberate movement", async () => {
   const slider = await render();
   await pointer(slider, "pointerdown");
-  await wait(650);
+  await wait(500);
+  expect(preview).toHaveBeenCalledTimes(1);
   await pointer(slider, "pointermove", 202);
-  await wait(2000);
+  // Capacitive jitter inside DWELL_SLOP must not emit a new preview seek
+  // that would flip previewPending and cancel the precision dwell.
+  expect(preview).toHaveBeenCalledTimes(1);
+  await wait(1200);
   expect(time(slider)).toBeCloseTo(60.6);
   expect(vibrate).toHaveBeenCalledTimes(1);
   await pointer(slider, "pointermove", 205);
-  await wait(1000);
+  expect(preview).toHaveBeenCalledTimes(2);
+  await wait(600);
   await pointer(slider, "pointermove", 208);
-  await wait(1999);
+  expect(preview).toHaveBeenCalledTimes(3);
+  await wait(1199);
   expect(vibrate).toHaveBeenCalledTimes(1);
   await wait(1);
   expect(vibrate).toHaveBeenCalledTimes(2);
@@ -197,23 +204,25 @@ it("tolerates jitter but restarts the dwell after cumulative deliberate movement
 it("waits for the requested frame and starts a fresh hold after each buffer wait", async () => {
   const slider = await render();
   await pointer(slider, "pointerdown");
-  await wait(650);
+  await wait(500);
   await render({ previewPending: true });
+  expect(slider.querySelector("[data-position-scrubber-dwell]")).toBeNull();
   await wait(10_000);
   expect(preview).toHaveBeenLastCalledWith(60);
   expect(slider.hasAttribute("data-precision")).toBe(false);
   await render({ previewPending: false });
-  await wait(1999);
+  expect(slider.querySelector("[data-position-scrubber-dwell]")).not.toBeNull();
+  await wait(1199);
   expect(vibrate).not.toHaveBeenCalled();
   await wait(1);
   expect(vibrate).toHaveBeenCalledTimes(1);
-  await wait(1500);
+  await wait(800);
   await pointer(slider, "pointermove", 300);
   await render({ previewPending: true });
   await wait(10_000);
   expect(vibrate).toHaveBeenCalledTimes(1);
   await render({ previewPending: false });
-  await wait(1999);
+  await wait(1199);
   expect(vibrate).toHaveBeenCalledTimes(1);
   await wait(1);
   expect(vibrate).toHaveBeenCalledTimes(2);
@@ -224,7 +233,7 @@ it("waits for the requested frame and starts a fresh hold after each buffer wait
 it("does not revive a cancelled gesture when a late preview becomes ready", async () => {
   const slider = await render();
   await pointer(slider, "pointerdown");
-  await wait(650);
+  await wait(500);
   await render({ previewPending: true });
   await pointer(slider, "pointercancel");
   await render({ previewPending: false });
@@ -238,8 +247,8 @@ it("does not revive a cancelled gesture when a late preview becomes ready", asyn
 it("keeps the magnified scale while making one-pixel adjustments", async () => {
   const slider = await render({ duration: 132 });
   await pointer(slider, "pointerdown");
-  await wait(2650);
-  await wait(2000);
+  await wait(1700);
+  await wait(1200);
   // At 16x, small movements are deliberate seeks, not a continuing hold.
   for (let step = 1; step <= 12; step++) {
     await wait(300);
@@ -248,7 +257,7 @@ it("keeps the magnified scale while making one-pixel adjustments", async () => {
     expect(time(slider)).toBeCloseTo(66 + (step / 400) * 8.25);
   }
   // A fresh stationary pause can still request the next level.
-  await wait(1999);
+  await wait(1199);
   expect(vibrate).toHaveBeenCalledTimes(2);
   await wait(1);
   expect(vibrate).toHaveBeenCalledTimes(3);
@@ -257,11 +266,11 @@ it("keeps the magnified scale while making one-pixel adjustments", async () => {
 it("allows subpixel jitter while holding a magnified timeline", async () => {
   const slider = await render({ duration: 132 });
   await pointer(slider, "pointerdown");
-  await wait(2650);
-  await wait(2000);
+  await wait(1700);
+  await wait(1200);
   await wait(400);
   await pointer(slider, "pointermove", 200.5);
-  await wait(1600);
+  await wait(800);
   expect(vibrate).toHaveBeenCalledTimes(3);
   expect(time(slider)).toBeCloseTo(66.0103125);
 });
@@ -269,10 +278,10 @@ it("allows subpixel jitter while holding a magnified timeline", async () => {
 it("caps a long scene at a minute initially and a second at maximum precision", async () => {
   const slider = await render({ duration: 7200 });
   await pointer(slider, "pointerdown");
-  await wait(2650);
+  await wait(1700);
   await pointer(slider, "pointermove", 300);
   expect(time(slider)).toBe(3615);
-  await wait(2000 * 6);
+  await wait(1200 * 6);
   expect(vibrate).toHaveBeenCalledTimes(4);
   await pointer(slider, "pointermove", 200);
   expect(time(slider)).toBe(3614.75);
@@ -282,7 +291,7 @@ it("zooms short marker clips without requiring vibration support", async () => {
   vi.stubGlobal("navigator", {});
   const slider = await render({ duration: 2, value: 0 });
   await pointer(slider, "pointerdown", 100);
-  await wait(2650);
+  await wait(1700);
   expect(time(slider)).toBe(0.5);
   await pointer(slider, "pointermove", 300);
   expect(time(slider)).toBe(1);
@@ -294,7 +303,7 @@ for (const event of ["pointercancel", "lostpointercapture", "blur"]) {
   it(`cancels precision seeking and its pending dwell on ${event}`, async () => {
     const slider = await render();
     await pointer(slider, "pointerdown");
-    await wait(2650);
+    await wait(1700);
     if (event === "blur")
       await act(async () => {
         slider.blur();
@@ -303,7 +312,7 @@ for (const event of ["pointercancel", "lostpointercapture", "blur"]) {
     expect(preview).toHaveBeenLastCalledWith(null);
     expect(slider.hasAttribute("data-precision")).toBe(false);
     await pointer(slider, "pointerup");
-    await wait(2000);
+    await wait(1200);
     expect(vibrate).toHaveBeenCalledTimes(1);
     expect(seek).not.toHaveBeenCalled();
   });
@@ -314,11 +323,11 @@ it("cleans up an active precision preview when the scrubber is replaced", async 
   const onPreviewChange = vi.fn();
   const slider = await render({ onScrubChange, onPreviewChange });
   await pointer(slider, "pointerdown");
-  await wait(2650);
+  await wait(1700);
   await act(async () => {
     root.render(null);
   });
-  await wait(2000);
+  await wait(1200);
   expect(preview).toHaveBeenLastCalledWith(null);
   expect(onScrubChange).toHaveBeenLastCalledWith(null);
   expect(onPreviewChange).toHaveBeenLastCalledWith(false);
@@ -355,7 +364,7 @@ it("clips buffered intervals to the magnified range in display coordinates", asy
     ],
   });
   await pointer(slider, "pointerdown");
-  await wait(2650);
+  await wait(1700);
   // The visible range is 45..75; scene buffers become 30..50 and 60..80.
   const buffers = Array.from(
     slider.querySelectorAll<HTMLDivElement>("[data-position-scrubber-buffer]"),

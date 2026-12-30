@@ -663,12 +663,43 @@ it("defers Tier 2 HLS preview during fast sweeps and activates it on dwell or sl
   f.preview(90.5);
   expect(stream.preview).toHaveBeenLastCalledWith(null);
 
-  // Dwelling activates Tier 2 at the settled position.
+  // Dwelling activates Tier 2 immediately at the settled position without another throttle wait.
   vi.advanceTimersByTime(160);
-  expect(stream.preview).toHaveBeenLastCalledWith(90.5);
+  expect(stream.preview).toHaveBeenLastCalledWith(90.5, true);
 
   // Slow movement activates Tier 2 immediately without waiting for dwell.
   vi.advanceTimersByTime(200);
   f.preview(92.5);
   expect(stream.preview).toHaveBeenLastCalledWith(92.5);
+});
+
+it("keeps fast sweeps gated inside a long GOP and keeps nearby video frames across segment edges", async () => {
+  const f = fixture();
+  // 10-second GOP so consecutive fast moves can land in the same keyframe.
+  await f.prepare(
+    keyframeIndex(Array.from({ length: 12 }, (_, index) => index * 10)),
+  );
+  await respond(batchFetches()[0]!, batch(batchFetches()[0]!));
+
+  f.preview(1);
+  const stream = streams[0]!;
+  // Fast sweep where two moves land in the same 10 s keyframe [20, 30).
+  vi.advanceTimersByTime(20);
+  f.preview(21);
+  expect(stream.preview).toHaveBeenLastCalledWith(null);
+  vi.advanceTimersByTime(20);
+  f.preview(24);
+  expect(stream.preview).toHaveBeenLastCalledWith(null);
+
+  // Settle and decode exact frame at 24 s.
+  vi.advanceTimersByTime(160);
+  expect(stream.preview).toHaveBeenLastCalledWith(24, true);
+  stream.frame(true, 24);
+  expect(f.surface.dataset.previewKind).toBe("video");
+
+  // Fine-seeking 0.1 s past the buffered segment edge keeps the crisp video frame
+  // on screen instead of flashing back to the 20 s keyframe still.
+  vi.advanceTimersByTime(200);
+  f.preview(24.1);
+  expect(f.surface.dataset.previewKind).toBe("video");
 });

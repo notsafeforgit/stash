@@ -1,6 +1,7 @@
 package ffmpeg
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/stashapp/stash/pkg/models"
@@ -89,8 +90,13 @@ func (f *FFMpeg) hlsHDRFilter(codec VideoCodec, color videoColorMetadata, fullhw
 	} else {
 		filter = softwareToneMapFilter(filter)
 	}
-	// HDR side data describes the original signal, not these SDR pixels. Keep
-	// unrelated side data (captions, etc.) rather than dropping everything.
+	return f.appendHDRSideDataDelete(filter), true
+}
+
+// appendHDRSideDataDelete strips HDR metadata side data that describes the
+// original signal rather than tone-mapped SDR pixels, while keeping unrelated
+// side data (captions, etc.).
+func (f *FFMpeg) appendHDRSideDataDelete(filter VideoFilter) VideoFilter {
 	// FFmpeg before 7.1 knows these AVFrameSideDataType values from libavutil/frame.h,
 	// but their sidedata filter does not expose the Dolby Vision names yet.
 	// Numeric selectors remove the same data on those supported releases.
@@ -101,7 +107,44 @@ func (f *FFMpeg) hlsHDRFilter(codec VideoCodec, color videoColorMetadata, fullhw
 	for _, kind := range []string{"MASTERING_DISPLAY_METADATA", "CONTENT_LIGHT_LEVEL", "DYNAMIC_HDR_PLUS", doviRPUBuffer, doviMetadata} {
 		filter = filter.Append("sidedata=mode=delete:type=" + kind)
 	}
-	return filter, true
+	return filter
+}
+
+// hlsScrubHDRFilter builds a deterministic 240p HDR-to-SDR filter chain for
+// V3StreamTypeHLSScrub. Unlike tonemap_opencl (which runs temporal per-frame
+// peak/average detection and shifts exposure between frame 0, later frames,
+// and keyframe stills), this scales to the small scrub resolution first while
+// preserving 10-bit precision and applies the same static softwareToneMapFilter
+// used by keyframe stills. On VAAPI fullhw, 4K decode and 10-bit downscale stay
+// on the GPU so only tiny 240p frames cross to CPU for tone mapping.
+func (f *FFMpeg) hlsScrubHDRFilter(codec VideoCodec, vf *models.VideoFile, maxSize int, color videoColorMetadata, fullhw bool) (VideoFilter, bool) {
+	if fullhw {
+		if codec != VideoCodecV264 {
+			return "", false
+		}
+		w, h := downloadScaleDimensions(vf, maxSize)
+		var filter VideoFilter
+		if w > 0 && h > 0 && (w != vf.Width || h != vf.Height) {
+			filter = filter.Append(fmt.Sprintf("scale_vaapi=w=%d:h=%d:format=p010", w, h))
+		} else {
+			filter = filter.Append("scale_vaapi=format=p010")
+		}
+		filter = filter.Append("hwdownload,format=p010")
+		filter = prependVideoFilter(filter, hdrInputFilter(color))
+		filter = softwareToneMapFilter(filter)
+		filter = f.appendHDRSideDataDelete(filter)
+		return prependVideoFilter(filter, f.hwFilterInit(codec, false)), true
+	}
+
+	var scale VideoFilter
+	if vf.Width > 0 && vf.Height > 0 {
+		scale = scale.ScaleMax(vf.Width, vf.Height, maxSize)
+	} else if maxSize > 0 {
+		scale = scale.ScaleDimensions(-2, maxSize)
+	}
+	filter := softwareToneMapFilter(prependVideoFilter(hdrInputFilter(color), scale))
+	filter = f.appendHDRSideDataDelete(filter)
+	return prependVideoFilter(filter, f.hwFilterInit(codec, false)), true
 }
 
 // softwareToneMapFilter appends the CPU HLG/PQ to 8-bit BT.709 conversion to

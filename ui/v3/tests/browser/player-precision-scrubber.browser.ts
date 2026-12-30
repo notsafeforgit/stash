@@ -83,7 +83,7 @@ for (const tv of [false, true]) {
         "data-preview-kind",
         "video",
       );
-      await page.clock.runFor(1900);
+      await page.clock.runFor(1100);
       await expect(scrubber).not.toHaveAttribute("data-precision");
       await page.clock.runFor(100);
       await expect(scrubber).toHaveAttribute("data-precision", "true");
@@ -176,7 +176,7 @@ for (const mode of [
           `^${displayTime(duration / 2)}\\s*/\\s*${displayTime(duration)}$`,
         ),
       );
-      await page.clock.runFor(650);
+      await page.clock.runFor(500);
       await expect(scrubber).not.toHaveAttribute("data-precision");
       // Wait for any remote preview before measuring the hold. A direct-only
       // fixture has no preview stream and can still use precision seeking.
@@ -187,7 +187,7 @@ for (const mode of [
           return scrubber.getAttribute("aria-busy");
         })
         .toBeNull();
-      await page.clock.runFor(2000);
+      await page.clock.runFor(1200);
       await expect(scrubber).toHaveAttribute("data-precision", "true");
       await expect(video).toHaveJSProperty("paused", true);
       const initialSpan = Math.max(1, Math.min(60, duration / 4));
@@ -324,7 +324,7 @@ for (const condition of ["buffer changes", "preview still seeking"] as const) {
       { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height - 2 },
     );
     try {
-      await page.clock.runFor(2700);
+      await page.clock.runFor(1750);
       await expect(scrubber).toHaveAttribute("data-precision", "true");
       await expect(video).toHaveJSProperty("seeking", false);
       await expect

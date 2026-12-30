@@ -84,6 +84,8 @@ export function createScrubStream(
   let engine: Hls | null = null;
   let owner: PlayerTranscodeSession | null = null;
   let target: number | null = null;
+  let lastSeekTarget: number | null = null;
+  let lastStartAt = 0;
   let seekTimer: ReturnType<typeof setTimeout> | undefined;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -107,6 +109,7 @@ export function createScrubStream(
     owner?.dispose();
     owner = null;
     ready = false;
+    lastSeekTarget = null;
     video.pause();
     video.removeAttribute("src");
     video.load();
@@ -150,6 +153,7 @@ export function createScrubStream(
       return;
     if (engine && !engine.hasEnoughToStart) return;
     if (video.seeking && !replace) return;
+    lastSeekTarget = target;
     try {
       video.currentTime = target;
     } catch {
@@ -163,7 +167,9 @@ export function createScrubStream(
     // Let hls.js establish its initial position without an overlapping seek.
     if (engine && !engine.hasEnoughToStart) return;
     video.pause();
-    if (Math.abs(video.currentTime - target) < 0.05) {
+    const targetChanged =
+      lastSeekTarget !== null && Math.abs(lastSeekTarget - target) >= 0.005;
+    if (!targetChanged && Math.abs(video.currentTime - target) < 0.05) {
       video.dataset.scrubTime = String(video.currentTime);
       // A paused preview must not continue filling after it has its frame.
       // The next target explicitly resumes it.
@@ -180,7 +186,9 @@ export function createScrubStream(
     seekTimer = undefined;
     if (target === null || disposed || failed || recovering || document.hidden)
       return;
+    lastStartAt = performance.now();
     if (!owner) {
+      lastSeekTarget = null;
       const url = new URL(source);
       owner = new PlayerTranscodeSession(sceneId, createScrubSessionId());
       url.searchParams.set("stream_session", owner.id!);
@@ -241,7 +249,7 @@ export function createScrubStream(
   video.addEventListener("error", mediaError);
   document.addEventListener("visibilitychange", hidden);
 
-  const update = (time: number | null) => {
+  const update = (time: number | null, immediate = false) => {
     target = time;
     clearTimeout(idleTimer);
     if (time === null) {
@@ -258,16 +266,27 @@ export function createScrubStream(
       seekTimer = undefined;
       seek();
       showFrame();
+    } else if (immediate) {
+      clearTimeout(seekTimer);
+      seekTimer = undefined;
+      start();
     } else if (seekTimer === undefined) {
-      // Keep the existing deadline as the finger moves. The callback reads
-      // the newest target instead of waiting indefinitely for a quiet pointer.
-      seekTimer = setTimeout(start, 120);
+      // Cold starts keep the 120 ms quick-gesture guard so accidental drags
+      // never spawn a transcode. Warm sessions fire immediately on the leading
+      // edge after 120 ms of quiet, coalescing rapid updates onto one timer.
+      const elapsed = performance.now() - lastStartAt;
+      if (owner !== null && elapsed >= 120) {
+        start();
+      } else {
+        const delay = owner !== null ? Math.max(1, 120 - elapsed) : 120;
+        seekTimer = setTimeout(start, delay);
+      }
     }
   };
 
   return {
-    preview(time: number | null) {
-      update(time);
+    preview(time: number | null, immediate = false) {
+      update(time, immediate);
     },
     release() {
       target = null;

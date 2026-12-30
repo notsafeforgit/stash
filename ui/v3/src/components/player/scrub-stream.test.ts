@@ -315,3 +315,61 @@ it("prefers ManagedMediaSource for hls.js and keeps native HLS fallback warm bri
   vi.advanceTimersByTime(5000);
   expect(native.video.hasAttribute("src")).toBe(false);
 });
+
+it("fires warm unbuffered seeks on the leading edge and supports immediate settled seeks", () => {
+  const f = fixture();
+  // Immediate settled seek bypasses the 120 ms cold-start guard.
+  f.preview(25, true);
+  expect(instances).toHaveLength(1);
+  expect(new URL(instances[0]!.source).searchParams.get("start")).toBe("25");
+
+  // Rapid update within 120 ms still coalesces onto the remaining throttle window.
+  vi.advanceTimersByTime(40);
+  f.preview(35);
+  expect(instances[0]!.startLoad).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(80);
+  expect(instances[0]!.startLoad).toHaveBeenLastCalledWith(35);
+
+  // After >= 120 ms quiet on a warm session, crossing an unbuffered edge fires immediately.
+  vi.advanceTimersByTime(150);
+  f.preview(55);
+  expect(instances[0]!.startLoad).toHaveBeenLastCalledWith(55);
+});
+
+it("re-seeks when fine-grained scrubbing advances less than 50 ms during a pending seek", () => {
+  const f = fixture();
+  f.preview(40, true);
+  let seeking = false;
+  let current = 40;
+  const seeks: number[] = [];
+  Object.defineProperties(f.video, {
+    readyState: { get: () => 4 },
+    seeking: { get: () => seeking },
+    buffered: { get: () => ({ length: 1, start: () => 38, end: () => 50 }) },
+    currentTime: {
+      get: () => current,
+      set: (value: number) => {
+        current = value;
+        seeking = true;
+        seeks.push(value);
+      },
+    },
+  });
+  f.video.dispatchEvent(new Event("loadedmetadata"));
+
+  // Start seeking to 40.10, then nudge 30 ms (< 50 ms tolerance) while still decoding.
+  f.preview(40.1);
+  expect(seeks).toEqual([40.1]);
+  f.preview(40.13);
+  expect(seeks).toEqual([40.1]);
+
+  // First seek completes at 40.10; controller must re-seek to 40.13 rather than accepting stale 40.10.
+  seeking = false;
+  f.video.dispatchEvent(new Event("seeked"));
+  expect(seeks).toEqual([40.1, 40.13]);
+  expect(f.frames).not.toHaveBeenCalled();
+
+  seeking = false;
+  f.video.dispatchEvent(new Event("seeked"));
+  expect(f.frames).toHaveBeenLastCalledWith(true, 40.13);
+});

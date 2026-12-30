@@ -64,6 +64,16 @@ const (
 	// v3 ffmpeg process. Values are expressed in segment units.
 	v3SuspendLookaheadSegments = 60 / segmentLength
 	v3ResumeLookaheadSegments  = 15 / segmentLength
+
+	// Poll interval while any v3 stream has active waiting HTTP requests.
+	// Cuts segment-ready delivery latency from ~100 ms to ~10 ms while
+	// keeping idle polling at monitorInterval (200 ms).
+	v3ActiveMonitorInterval = 20 * time.Millisecond
+
+	// Maximum forward gap (in segments) before an hls-scrub transcode
+	// restarts directly at the requested segment instead of encoding
+	// intermediate source frames. Matches its 4 s lookahead window.
+	v3ScrubMaxSegmentGap = 2
 )
 
 type V3StreamType struct {
@@ -734,6 +744,26 @@ type v3FullHWCacheKey struct {
 	encoderArgs     string
 }
 
+func (sm *StreamManager) probeVideoFileCached(vf *models.VideoFile) (*VideoFile, error) {
+	if sm.ffprobe == nil {
+		return nil, errors.New("ffprobe is unavailable")
+	}
+	id, hasID := statV3FileIdentity(vf.Path)
+	if hasID && sm.v3ProbeCache != nil {
+		if cached, ok := sm.v3ProbeCache.Get(id); ok {
+			return cached, nil
+		}
+	}
+	probe, err := sm.ffprobe.NewVideoFile(vf.Path)
+	if err != nil {
+		return nil, err
+	}
+	if hasID && sm.v3ProbeCache != nil {
+		sm.v3ProbeCache.Add(id, probe)
+	}
+	return probe, nil
+}
+
 func (sm *StreamManager) probeSourceInfoCached(vf *models.VideoFile) v3SourceInfo {
 	modelColor := colorMetadataFromModel(vf)
 	fallback := v3SourceInfo{sourceColor: modelColor}
@@ -747,7 +777,7 @@ func (sm *StreamManager) probeSourceInfoCached(vf *models.VideoFile) v3SourceInf
 			return cached
 		}
 	}
-	probe, err := sm.ffprobe.NewVideoFile(vf.Path)
+	probe, err := sm.probeVideoFileCached(vf)
 	if err != nil {
 		TranscodeDebugf("[transcode] could not probe source rotation/color: %v", err)
 		return fallback
@@ -828,6 +858,14 @@ func (s *v3RunningStream) makeStreamArgs(sm *StreamManager, segment int) Args {
 			width, height := scaledDimensions(s.vf, s.maxTranscodeSize)
 			encoderArgs := append(CodecInit(codec), liveHEVCHLSEncoding(width, height, s.vf.FrameRateFinite()).args(codec)...)
 			s.fullHW = sm.canFullHWTranscodeCached(codec, s.vf, displayRotation, filter, encoderArgs)
+		case toneMap && s.streamType == V3StreamTypeHLSScrub:
+			rotationFilter, rotationOK := hardwareDisplayRotationFilter(codec, displayRotation)
+			filter, toneMapOK := sm.encoder.hlsScrubHDRFilter(codec, s.vf, s.maxTranscodeSize, s.sourceColor, true)
+			if !rotationOK || !toneMapOK {
+				return
+			}
+			filter = prependVideoFilter(rotationFilter, filter)
+			s.fullHW = sm.canFullHWTranscodeCached(codec, s.vf, displayRotation, filter, CodecInit(codec))
 		case toneMap:
 			rotationFilter, rotationOK := hardwareDisplayRotationFilter(codec, displayRotation)
 			filter, toneMapOK := sm.encoder.hlsHDRFilter(codec, s.sourceColor, true)
@@ -865,12 +903,17 @@ func (s *v3RunningStream) makeStreamArgs(sm *StreamManager, segment int) Args {
 	args = displayRotationInputArgs(args, displayRotation, fullhw)
 	args = args.Input(s.vf.Path)
 
-	videoFilter := sm.encoder.hwMaxResFilter(codec, s.vf, s.maxTranscodeSize, fullhw)
+	var videoFilter VideoFilter
 	if preserveHDR {
 		videoFilter = hlsHEVCFilter(codec, s.vf, s.maxTranscodeSize, fullhw, s.sourceColor)
-	} else if toneMap {
-		toneMapFilter, _ := sm.encoder.hlsHDRFilter(codec, s.sourceColor, fullhw)
-		videoFilter = prependVideoFilter(toneMapFilter, videoFilter)
+	} else if toneMap && s.streamType == V3StreamTypeHLSScrub {
+		videoFilter, _ = sm.encoder.hlsScrubHDRFilter(codec, s.vf, s.maxTranscodeSize, s.sourceColor, fullhw)
+	} else {
+		videoFilter = sm.encoder.hwMaxResFilter(codec, s.vf, s.maxTranscodeSize, fullhw)
+		if toneMap {
+			toneMapFilter, _ := sm.encoder.hlsHDRFilter(codec, s.sourceColor, fullhw)
+			videoFilter = prependVideoFilter(toneMapFilter, videoFilter)
+		}
 	}
 	if fullhw {
 		rotationFilter, _ := hardwareDisplayRotationFilter(codec, displayRotation)
@@ -1013,7 +1056,7 @@ func serveV3HLSManifestFMP4(sm *StreamManager, w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	probeResult, err := sm.ffprobe.NewVideoFile(vf.Path)
+	probeResult, err := sm.probeVideoFileCached(vf)
 	if err != nil {
 		logger.Warnf("[transcode] error generating HLS manifest: %v", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1082,6 +1125,19 @@ func serveV3HLSManifestFMP4(sm *StreamManager, w http.ResponseWriter, r *http.Re
 	// whatever segment hls.js asks for.
 	startTime, _ := strconv.ParseFloat(r.URL.Query().Get("start"), 64)
 	endTime, hasEnd := parseEndQuery(r, probeResult.FileDuration)
+
+	// Remember the initial target segment for this session so an init.mp4
+	// request arriving before the first media segment (or alone on Safari
+	// native HLS) starts ffmpeg directly at the target instead of segment 0.
+	if session := r.URL.Query().Get("stream_session"); session != "" && startTime > 0 && sm.v3StartHints != nil {
+		hintSeg := int(math.Floor(startTime / segDur))
+		if maxSeg := lastV3Segment(vf); maxSeg >= 0 && hintSeg > maxSeg {
+			hintSeg = maxSeg
+		}
+		if hintSeg > 0 {
+			sm.v3StartHints.Add(v3StreamSessionKey{fileID: vf.ID, session: session}, hintSeg)
+		}
+	}
 
 	startSegment := 0
 	endSegment := -1 // -1 == "to EOF"; updated below when ?end= is set
@@ -1409,7 +1465,7 @@ func serveV3HLSMasterManifest(sm *StreamManager, w http.ResponseWriter, r *http.
 // probe data so the advertised codec string matches the actual init
 // segment — MSE rejects mismatched segments silently.
 func serveV3HLSMasterManifestFMP4(sm *StreamManager, w http.ResponseWriter, r *http.Request, vf *models.VideoFile, resolution string) {
-	probe, _ := sm.ffprobe.NewVideoFile(vf.Path)
+	probe, _ := sm.probeVideoFileCached(vf)
 	width, height := scaledResolution(vf, resolution)
 	videoURL := hlsMasterTrackURL(r, TrackVideo)
 	var audioURL string
@@ -1440,7 +1496,7 @@ func serveV3HLSMasterManifestFMP4AAC(sm *StreamManager, w http.ResponseWriter, r
 	if ProbeAudioCodec(vf.AudioCodec) != MissingUnsupported {
 		audioURL = hlsMasterTrackURL(r, TrackAudio)
 	}
-	probe, _ := sm.ffprobe.NewVideoFile(vf.Path)
+	probe, _ := sm.probeVideoFileCached(vf)
 	video := videoCodecString(vf.VideoCodec, probe)
 	codecs := video
 	if codecs == "" {
@@ -1643,17 +1699,59 @@ func (sm *StreamManager) ServeV3Segment(w http.ResponseWriter, r *http.Request, 
 		stream.lastSegment = segment
 	}
 
+	segmentPath := filepath.Join(sm.cacheDir, file)
+	if stream.tp != nil {
+		stream.tp.checkSegments()
+	}
+	if segmentExists(segmentPath) {
+		shouldWake := stream.tp != nil && stream.tp.suspended
+		sm.streamsMutex.Unlock()
+		if shouldWake {
+			sm.wakeV3Monitor()
+		}
+		TranscodeTracef("[transcode] streaming cached segment file %s", file)
+		w.Header().Set("Content-Type", streamType.SegmentType.MimeType)
+		w.Header().Set("Cache-Control", "private, max-age=3600, immutable")
+		http.ServeFile(w, r, segmentPath)
+		return
+	}
+
 	v3WaitingSegment := &v3WaitingSegment{
 		segmentType: streamType.SegmentType,
 		idx:         segment,
 		file:        file,
-		path:        filepath.Join(sm.cacheDir, file),
+		path:        segmentPath,
 		accessed:    now,
 		available:   make(chan error, 1),
 	}
 	stream.waitingSegments = append(stream.waitingSegments, v3WaitingSegment)
 
+	wakeNow := segment >= 0 || stream.tp != nil
+	if !wakeNow && segment == -1 {
+		if stream.session != "" && sm.v3StartHints != nil {
+			if _, ok := sm.v3StartHints.Get(v3StreamSessionKey{fileID: options.VideoFile.ID, session: stream.session}); ok {
+				wakeNow = true
+			}
+		}
+		if !wakeNow {
+			for _, waiting := range stream.waitingSegments {
+				if waiting.idx >= 0 && !waiting.done.Load() {
+					wakeNow = true
+					break
+				}
+			}
+		}
+	}
+
 	sm.streamsMutex.Unlock()
+
+	if wakeNow {
+		sm.wakeV3Monitor()
+	} else if sm.v3MonitorWake != nil {
+		// Give a paired media request arriving right behind init.mp4 a brief
+		// window to supply the target segment before falling back to 0.
+		time.AfterFunc(15*time.Millisecond, sm.wakeV3Monitor)
+	}
 
 	sm.serveV3WaitingSegment(w, r, v3WaitingSegment)
 }
@@ -1665,6 +1763,11 @@ func (sm *StreamManager) startV3Transcode(stream *v3RunningStream, segment int, 
 	// a distant request kills that process can starve both requests forever.
 	if segment == -1 {
 		segment = 0
+		if stream.session != "" && sm.v3StartHints != nil {
+			if hint, ok := sm.v3StartHints.Get(v3StreamSessionKey{fileID: stream.vf.ID, session: stream.session}); ok && hint > 0 {
+				segment = hint
+			}
+		}
 		for _, waiting := range stream.waitingSegments {
 			if waiting.idx >= 0 && !waiting.done.Load() {
 				segment = waiting.idx
@@ -1766,8 +1869,13 @@ func (sm *StreamManager) startV3Transcode(stream *v3RunningStream, segment int, 
 		if stream.tp == tp {
 			stream.tp = nil
 		}
+		hasWaiting := len(stream.waitingSegments) > 0
 
 		sm.streamsMutex.Unlock()
+
+		if hasWaiting {
+			sm.wakeV3Monitor()
+		}
 
 		if err != nil {
 			done <- err
@@ -1933,7 +2041,11 @@ func (sm *StreamManager) ensureV3Transcode(stream *v3RunningStream, segment *v3W
 	if segmentIdx == -1 {
 		return false
 	}
-	if segmentIdx < tp.start || tp.maxProgress()+maxSegmentGap < segmentIdx {
+	gap := maxSegmentGap
+	if stream.streamType == V3StreamTypeHLSScrub {
+		gap = v3ScrubMaxSegmentGap
+	}
+	if segmentIdx < tp.start || tp.maxProgress()+gap < segmentIdx {
 		// only stop the transcode process here - it will be restarted only
 		// after the old process exits as stream.tp will then be nil.
 		sm.stopV3Transcode(stream)
@@ -1942,12 +2054,15 @@ func (sm *StreamManager) ensureV3Transcode(stream *v3RunningStream, segment *v3W
 	return false
 }
 
-// runs every monitorInterval
-func (sm *StreamManager) monitorV3Streams() {
+// runs on wake and every monitorInterval (or v3ActiveMonitorInterval while
+// clients are waiting on segments). Returns true when any v3 stream still
+// has waiting segment requests.
+func (sm *StreamManager) monitorV3Streams() bool {
 	sm.streamsMutex.Lock()
 	defer sm.streamsMutex.Unlock()
 
 	now := time.Now()
+	hasWaiting := false
 
 	for _, stream := range sm.v3RunningStreams {
 		if stream.tp != nil {
@@ -1968,11 +2083,16 @@ func (sm *StreamManager) monitorV3Streams() {
 			}
 		}
 		stream.waitingSegments = temp
+		if len(stream.waitingSegments) > 0 {
+			hasWaiting = true
+		}
 
 		if !transcodeStarted {
 			sm.checkV3Transcode(stream, now)
 		}
 	}
+
+	return hasWaiting
 }
 
 // assume lock is held

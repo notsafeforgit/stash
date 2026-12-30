@@ -17,8 +17,9 @@ export interface ClipBoundsEdit {
   onChange: (next: { start?: number | null; end?: number | null }) => void;
 }
 
-const PREVIEW_HOLD_MS = 650;
-const PRECISION_DWELL_MS = 2000;
+const PREVIEW_HOLD_MS = 500;
+const PRECISION_DWELL_MS = 1200;
+const DWELL_INDICATOR_DELAY_MS = 250;
 const DWELL_SLOP = 4;
 const MIN_WINDOW_SECONDS = 1;
 
@@ -102,6 +103,7 @@ export function PositionScrubber({
   const [precisionRange, setPrecisionRange] = useState<PlaybackRange | null>(
     null,
   );
+  const [dwellEpoch, setDwellEpoch] = useState(0);
   const unavailable = disabled || duration <= 0;
   const clamp = (time: number) => Math.max(0, Math.min(duration, time));
   const displayTime = clamp(dragTime ?? value);
@@ -148,9 +150,13 @@ export function PositionScrubber({
     function scheduleDwell() {
       clearDwell();
       const touch = touchScrub.current;
-      if (!touch) return;
+      if (!touch) {
+        setDwellEpoch(0);
+        return;
+      }
       touch.dwellOrigin = touch.point;
       if (!previewing.current) {
+        setDwellEpoch(0);
         dwellTimer.current = setTimeout(() => {
           if (touchScrub.current !== touch) return;
           gesture.current = "seek";
@@ -166,8 +172,11 @@ export function PositionScrubber({
       if (
         previewPending ||
         touch.range.end - touch.range.start <= MIN_WINDOW_SECONDS
-      )
+      ) {
+        setDwellEpoch(0);
         return;
+      }
+      setDwellEpoch((epoch) => epoch + 1);
       dwellTimer.current = setTimeout(() => {
         if (touchScrub.current !== touch) return;
         gesture.current = "seek";
@@ -197,6 +206,7 @@ export function PositionScrubber({
   }, [scheduleDwell, clearDwell]);
   const finish = () => {
     clearDwell();
+    setDwellEpoch(0);
     dragRectRef.current = null;
     touchScrub.current = null;
     setPrecisionRange(null);
@@ -277,6 +287,7 @@ export function PositionScrubber({
           gesture.current = Math.abs(across) > Math.abs(along) ? "pan" : "seek";
           if (gesture.current === "pan") {
             clearDwell();
+            setDwellEpoch(0);
             touchScrub.current = null;
             change(null);
             onPreviewChange?.(false);
@@ -298,8 +309,8 @@ export function PositionScrubber({
             event.clientX - origin.current.x,
             event.clientY - origin.current.y,
           ) >= 3;
-        if (previewing.current) onSeekPreview?.(next);
         const touch = touchScrub.current;
+        let jitterOnly = false;
         if (touch) {
           touch.point = { x: event.clientX, y: event.clientY };
           touch.ratio = moveRatio;
@@ -310,16 +321,21 @@ export function PositionScrubber({
           const slop = Math.max(1, DWELL_SLOP / Math.sqrt(zoom));
           // Compare against the dwell origin, not the previous event, so
           // slow deliberate movement cannot masquerade as finger jitter.
-          if (
+          const moved =
             Math.hypot(
               event.clientX - touch.dwellOrigin.x,
               event.clientY - touch.dwellOrigin.y,
-            ) >= slop ||
-            (!wasPreviewing && previewing.current)
-          ) {
+            ) >= slop;
+          if (moved || (!wasPreviewing && previewing.current)) {
             scheduleDwell();
+          } else if (wasPreviewing) {
+            // Capacitive micro-jitter within the stationary dwell tolerance
+            // must not emit a new remote seek, flip previewPending, and
+            // cancel the in-progress precision hold.
+            jitterOnly = true;
           }
         }
+        if (previewing.current && !jitterOnly) onSeekPreview?.(next);
       }}
       onPointerUp={(event) => {
         if (pointer.current !== event.pointerId) return;
@@ -457,9 +473,24 @@ export function PositionScrubber({
             transform: `translateX(${Math.max(0, Math.min(1, progress)) * 100}%)`,
           }}
         >
+          {dwellEpoch > 0 && (
+            <span
+              key={dwellEpoch}
+              data-position-scrubber-dwell
+              aria-hidden="true"
+              className="scrubber-dwell-ring pointer-events-none absolute left-0 top-1/2 size-3 rounded-full border-2 border-white/90"
+              style={{
+                animationDuration: `${PRECISION_DWELL_MS - DWELL_INDICATOR_DELAY_MS}ms`,
+                animationDelay: `${DWELL_INDICATOR_DELAY_MS}ms`,
+              }}
+            />
+          )}
           <div
             data-position-scrubber-thumb
-            className="absolute left-0 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 transition-opacity group-hover/scrubber:opacity-100 group-focus-visible/scrubber:opacity-100 group-data-[dragging]/scrubber:opacity-100"
+            className={cn(
+              "absolute left-0 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 transition-opacity group-hover/scrubber:opacity-100 group-focus-visible/scrubber:opacity-100 group-data-[dragging]/scrubber:opacity-100",
+              previewPending && dragTime !== null && "animate-pulse",
+            )}
           />
         </div>
         {clipBoundsEdit && duration > 0 && (

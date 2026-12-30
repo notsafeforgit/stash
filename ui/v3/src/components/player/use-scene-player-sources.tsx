@@ -41,7 +41,10 @@ import { getHlsEngine, flushAndRestartAt, suspendHlsBuffering } from "./hls";
 import { isTimeBuffered, readTimeRanges } from "./buffered-ranges";
 import { createBufferedSeekPreview } from "./buffered-seek-preview";
 import { scrubKeyframeURLs, scrubStreamURL } from "./scrub-stream";
-import type { ScrubTimeChannel } from "./scene-scrub-preview";
+import type {
+  ScrubPendingStore,
+  ScrubTimeChannel,
+} from "./scene-scrub-preview";
 import {
   computeInitialResume,
   filterSources,
@@ -142,7 +145,7 @@ interface UseScenePlayerSourcesResult {
   scrubKeyframes: { index: string; still: string; batch: string } | null;
   scrubActive: boolean;
   scrubChannel: ScrubTimeChannel;
-  scrubPreviewPending: boolean;
+  scrubPendingStore: ScrubPendingStore;
   handleScrubReady: (time: number | null) => void;
   handleScrubFailure: () => void;
   sources: PlayerSource[];
@@ -213,54 +216,91 @@ export function useScenePlayerSources({
   clipRange,
 }: UseScenePlayerSourcesArgs): UseScenePlayerSourcesResult {
   const [scrubActive, setScrubActive] = useState(false);
-  const [scrubPending, setScrubPending] = useState(false);
-  const [{ scrubChannel, publishScrubTime, handleScrubReady, seekPreview }] =
-    useState(() => {
-      const state = {
-        time: null as number | null,
-        readyTime: null as number | null,
-        listeners: new Set<(time: number | null) => void>(),
-      };
-      const channel: ScrubTimeChannel = {
-        read: () => state.time,
-        subscribe: (listener) => {
-          state.listeners.add(listener);
-          return () => {
-            state.listeners.delete(listener);
-          };
-        },
-      };
-      const publish = (next: number | null) => {
-        if (state.time === next) return;
-        const wasActive = state.time !== null;
-        state.time = next;
-        if (next === null) state.readyTime = null;
-        const isActive = next !== null;
-        if (wasActive !== isActive) setScrubActive(isActive);
-        setScrubPending(isActive && state.readyTime !== next);
-        for (const listener of state.listeners) listener(next);
-      };
-      const handleReady = (ready: number | null) => {
-        state.readyTime = ready;
-        setScrubPending(state.time !== null && state.readyTime !== state.time);
-      };
-      const preview = createBufferedSeekPreview(() => {
-        // The committed seek captures the scrub frame still on screen while it
-        // takes the session. Hiding the remote surface must wait until after
-        // that synchronous capture, as the former React-state path did. A
-        // scrub published in the meantime is newer and must stay visible.
-        const ended = state.time;
-        queueMicrotask(() => {
-          if (state.time === ended) publish(null);
-        });
+  const [
+    {
+      scrubChannel,
+      scrubPendingStore,
+      setHasScrubSource,
+      publishScrubTime,
+      handleScrubReady,
+      seekPreview,
+    },
+  ] = useState(() => {
+    const state = {
+      time: null as number | null,
+      readyTime: null as number | null,
+      pending: false,
+      hasScrubSource: false,
+      listeners: new Set<(time: number | null) => void>(),
+      pendingListeners: new Set<() => void>(),
+    };
+    const notifyPending = () => {
+      for (const listener of state.pendingListeners) listener();
+    };
+    const updatePending = (next: boolean) => {
+      const prevEffective = state.hasScrubSource && state.pending;
+      state.pending = next;
+      const nextEffective = state.hasScrubSource && state.pending;
+      if (prevEffective !== nextEffective) notifyPending();
+    };
+    const setHasSource = (hasSource: boolean) => {
+      if (state.hasScrubSource === hasSource) return;
+      const prevEffective = state.hasScrubSource && state.pending;
+      state.hasScrubSource = hasSource;
+      const nextEffective = state.hasScrubSource && state.pending;
+      if (prevEffective !== nextEffective) notifyPending();
+    };
+    const channel: ScrubTimeChannel = {
+      read: () => state.time,
+      subscribe: (listener) => {
+        state.listeners.add(listener);
+        return () => {
+          state.listeners.delete(listener);
+        };
+      },
+    };
+    const pendingStore: ScrubPendingStore = {
+      get: () => state.hasScrubSource && state.pending,
+      subscribe: (listener) => {
+        state.pendingListeners.add(listener);
+        return () => {
+          state.pendingListeners.delete(listener);
+        };
+      },
+    };
+    const publish = (next: number | null) => {
+      if (state.time === next) return;
+      const wasActive = state.time !== null;
+      state.time = next;
+      if (next === null) state.readyTime = null;
+      const isActive = next !== null;
+      if (wasActive !== isActive) setScrubActive(isActive);
+      updatePending(isActive && state.readyTime !== next);
+      for (const listener of state.listeners) listener(next);
+    };
+    const handleReady = (ready: number | null) => {
+      state.readyTime = ready;
+      updatePending(state.time !== null && state.readyTime !== state.time);
+    };
+    const preview = createBufferedSeekPreview(() => {
+      // The committed seek captures the scrub frame still on screen while it
+      // takes the session. Hiding the remote surface must wait until after
+      // that synchronous capture, as the former React-state path did. A
+      // scrub published in the meantime is newer and must stay visible.
+      const ended = state.time;
+      queueMicrotask(() => {
+        if (state.time === ended) publish(null);
       });
-      return {
-        scrubChannel: channel,
-        publishScrubTime: publish,
-        handleScrubReady: handleReady,
-        seekPreview: preview,
-      };
     });
+    return {
+      scrubChannel: channel,
+      scrubPendingStore: pendingStore,
+      setHasScrubSource: setHasSource,
+      publishScrubTime: publish,
+      handleScrubReady: handleReady,
+      seekPreview: preview,
+    };
+  });
   const [failedScrubKey, setFailedScrubKey] = useState<string | null>(null);
   const handleScrubFailure = useCallback(
     () => setFailedScrubKey(playbackKey),
@@ -270,6 +310,10 @@ export function useScenePlayerSources({
     suspended || failedScrubKey === playbackKey
       ? null
       : scrubStreamURL(scene.sceneStreams);
+  const hasScrubSource = !!scrubSource;
+  useLayoutEffect(() => {
+    setHasScrubSource(hasScrubSource);
+  }, [hasScrubSource, setHasScrubSource]);
   const scrubKeyframes = useMemo(
     () => (scrubSource ? scrubKeyframeURLs(scene.sceneStreams) : null),
     [scrubSource, scene.sceneStreams],
@@ -1221,7 +1265,7 @@ export function useScenePlayerSources({
     scrubKeyframes,
     scrubActive,
     scrubChannel,
-    scrubPreviewPending: !!scrubSource && scrubPending,
+    scrubPendingStore,
     handleScrubReady,
     handleScrubFailure,
     sources,

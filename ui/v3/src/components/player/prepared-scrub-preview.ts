@@ -109,6 +109,7 @@ export function createPreparedScrubPreview({
   let stillTimed = false;
   let exactTimed = false;
   let exactShown = false;
+  let lastVideoTime: number | null = null;
   let eligibleSince = 0;
   let lastActivity = performance.now();
   let sampleIndex = 0;
@@ -188,11 +189,14 @@ export function createPreparedScrubPreview({
     readTimeRanges(video.buffered).some(
       ([from, to]) => from <= time && to > time,
     );
-  // Nearby decoded video stays on screen while fine seeking catches up;
-  // avoid flashing a coarser still between consecutive precise frames.
+  // Nearby decoded video stays on screen while fine seeking catches up
+  // (including stepping across an adjacent segment boundary); avoid flashing
+  // a coarser keyframe still between consecutive precise frames.
   const keepVideo = (time: number) =>
     surface.dataset.previewKind === "video" &&
-    (exactShown || videoBuffered(time));
+    (exactShown ||
+      videoBuffered(time) ||
+      (lastVideoTime !== null && Math.abs(lastVideoTime - time) <= 0.5));
   const countRequests = (background: boolean) => {
     let count = 0;
     for (const request of requests.values())
@@ -235,6 +239,7 @@ export function createPreparedScrubPreview({
   const hide = () => {
     onReady(null);
     selection++;
+    lastVideoTime = null;
     surface.style.opacity = "0";
     surface.dataset.previewReady = "false";
   };
@@ -272,8 +277,11 @@ export function createPreparedScrubPreview({
       surface.dataset.previewKind === "still" &&
       surface.dataset.previewReady === "true" &&
       image.dataset.scrubTime === String(frame.time);
-    // An already displayed still is not a new measurement for this target.
-    if (exact && unchanged) stillTimed = true;
+    // An already displayed still is not a new measurement or decode.
+    if (unchanged) {
+      if (exact) stillTimed = true;
+      return;
+    }
     const timed = exact && !stillTimed;
     const tier = targetCached ? "still-cache" : "still-network";
     const requestedAt = targetAt;
@@ -292,7 +300,10 @@ export function createPreparedScrubPreview({
         recordScrubTiming(tier, performance.now() - requestedAt);
       }
     };
+    let revealed = false;
     const reveal = () => {
+      if (revealed) return;
+      revealed = true;
       if (typeof image.decode === "function") {
         void image.decode().then(show, show);
       } else {
@@ -522,23 +533,25 @@ export function createPreparedScrubPreview({
     let fastSweep = false;
     if (lastMove) {
       const seconds = Math.max(0.001, (now - lastMove.at) / 1000);
-      if (index && lastMove.position >= 0) {
-        if (position !== lastMove.position) {
-          slow =
-            Math.abs(position - lastMove.position) / seconds <=
-            SLOW_KEYFRAMES_PER_SECOND;
-          fastSweep = !slow;
-          direction = Math.sign(position - lastMove.position);
-        }
+      if (index && lastMove.position >= 0 && position !== lastMove.position) {
+        slow =
+          Math.abs(position - lastMove.position) / seconds <=
+          SLOW_KEYFRAMES_PER_SECOND;
+        fastSweep = !slow;
+        direction = Math.sign(position - lastMove.position);
       } else if (time !== lastMove.time) {
-        const slowUnindexed =
+        // High-frequency pointer moves during a fast sweep can land inside the
+        // same long GOP; keep checking scene-time velocity so Tier 2 stays gated.
+        const slowTime =
           Math.abs(time - lastMove.time) / seconds <= SLOW_SECONDS_PER_SECOND;
-        fastSweep = !slowUnindexed;
+        fastSweep = !slowTime;
       }
     }
     if (
       !lastMove ||
-      (index ? position !== lastMove.position : time !== lastMove.time)
+      (index && position !== lastMove.position) ||
+      (!index && time !== lastMove.time) ||
+      (index && time !== lastMove.time && fastSweep)
     ) {
       lastMove = { position, time, at: now };
     }
@@ -624,6 +637,7 @@ export function createPreparedScrubPreview({
           surface.dataset.previewKind = "video";
           surface.dataset.previewReady = "true";
           exactShown = true;
+          lastVideoTime = time;
           if (!exactTimed) {
             exactTimed = true;
             recordScrubTiming("exact-frame", performance.now() - targetAt);
@@ -807,7 +821,7 @@ export function createPreparedScrubPreview({
         controller?.preview(null);
         exactDwellTimer = setTimeout(() => {
           if (target === time && !disposed && !failed && !document.hidden) {
-            ensureController().preview(time);
+            ensureController().preview(time, true);
           }
         }, EXACT_DWELL_MS);
       }

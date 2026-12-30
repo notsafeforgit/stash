@@ -6,6 +6,11 @@ export interface ScrubTimeChannel {
   subscribe: (listener: (time: number | null) => void) => () => void;
 }
 
+export interface ScrubPendingStore {
+  get: () => boolean;
+  subscribe: (listener: () => void) => () => void;
+}
+
 /** A passive surface in the normal zoom layer, outside the main media store. */
 export function SceneScrubPreview({
   sceneId,

@@ -14,6 +14,7 @@ import type { PlayerSource } from "./player-utils";
 import type { PlaybackRange } from "@/core/marker-range";
 import { createBufferedRangesReader } from "./buffered-ranges";
 import { getQualityMenuSources } from "./player-quality-options";
+import type { ScrubPendingStore } from "./scene-scrub-preview";
 
 export interface ScenePlayerState {
   paused: boolean;
@@ -96,7 +97,7 @@ export function ScenePlayerControlsProvider({
   duration: number;
   range?: PlaybackRange;
   ready: boolean;
-  previewPending: boolean;
+  previewPendingStore: ScrubPendingStore;
   zoomed: boolean;
   rootRef: RefObject<HTMLDivElement | null>;
   reloading: boolean;
@@ -128,11 +129,18 @@ export function ScenePlayerControlsProvider({
     listeners,
     options.offsetStart,
     options.ready,
-    options.previewPending,
+    options.previewPendingStore,
     options.zoomed,
     options.reloading,
     options.seekDisplayTarget,
   ]);
+  useLayoutEffect(
+    () =>
+      options.previewPendingStore.subscribe(() => {
+        for (const notify of listeners) notify();
+      }),
+    [listeners, options.previewPendingStore],
+  );
   const value = useMemo<ControlContext>(() => {
     let originalRate: number | undefined;
     const readBufferedRanges = createBufferedRangesReader();
@@ -175,7 +183,7 @@ export function ScenePlayerControlsProvider({
         case "ready":
           return latest.current.ready as ScenePlayerState[K];
         case "previewPending":
-          return latest.current.previewPending as ScenePlayerState[K];
+          return latest.current.previewPendingStore.get() as ScenePlayerState[K];
         case "zoomed":
           return latest.current.zoomed as ScenePlayerState[K];
         case "error":
@@ -212,7 +220,7 @@ export function ScenePlayerControlsProvider({
             latest.current.offsetStart,
           ),
           ready: latest.current.ready,
-          previewPending: latest.current.previewPending,
+          previewPending: latest.current.previewPendingStore.get(),
           zoomed: latest.current.zoomed,
           error: store.state.error?.message ?? null,
           canPip: store.state.pictureInPictureAvailability === "available",

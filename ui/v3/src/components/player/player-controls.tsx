@@ -49,6 +49,7 @@ import { Button } from "src/components/ui/button";
 import { Spinner } from "src/components/ui/spinner";
 import type { PlayerSource } from "./player-utils";
 import { PlayerMarkers } from "./player-markers";
+import type { ScrubPendingStore } from "./scene-scrub-preview";
 import { PositionScrubber, type ClipBoundsEdit } from "./position-scrubber";
 export type { ClipBoundsEdit } from "./position-scrubber";
 import type { IMarker } from "./player-utils";
@@ -174,7 +175,7 @@ interface PositionSliderProps {
   markers: IMarker[];
   onSeek: (trueTime: number) => void;
   onSeekPreview?: (time: number | null) => void;
-  previewPending?: boolean;
+  previewPendingStore?: ScrubPendingStore;
   reloading: boolean;
   seekDisplayTarget: number | null;
   /**
@@ -189,6 +190,10 @@ interface PositionSliderProps {
 }
 
 const EMPTY_BUFFERED: [number, number][] = [];
+const IDLE_PENDING_STORE: ScrubPendingStore = {
+  get: () => false,
+  subscribe: () => () => {},
+};
 
 interface ScrubTimeStore {
   get: () => number | null;
@@ -223,11 +228,16 @@ function PositionSlider({
   markers,
   onSeek,
   onSeekPreview,
-  previewPending,
+  previewPendingStore,
   reloading,
   seekDisplayTarget,
   clipBoundsEdit,
 }: PositionSliderProps) {
+  const pendingStore = previewPendingStore ?? IDLE_PENDING_STORE;
+  const previewPending = useSyncExternalStore(
+    pendingStore.subscribe,
+    pendingStore.get,
+  );
   const controlsVisible = Player.usePlayer((s) => s.controlsVisible);
   // Skip 60-120 Hz position updates while controls are hidden (opacity-0 inert).
   const mediaCurrentTime = Player.usePlayer((s) =>
@@ -585,7 +595,7 @@ interface ControlBarProps {
   offsetStart: number;
   onSeek: (t: number) => void;
   onSeekPreview?: (time: number | null) => void;
-  previewPending?: boolean;
+  previewPendingStore?: ScrubPendingStore;
   onSeekBy: (seconds: number) => void;
   reloading: boolean;
   seekDisplayTarget: number | null;
@@ -629,7 +639,7 @@ function ControlBar({
   offsetStart,
   onSeek,
   onSeekPreview,
-  previewPending,
+  previewPendingStore,
   onSeekBy,
   reloading,
   seekDisplayTarget,
@@ -789,7 +799,7 @@ function ControlBar({
           markers={markers}
           onSeek={onSeek}
           onSeekPreview={onSeekPreview}
-          previewPending={previewPending}
+          previewPendingStore={previewPendingStore}
           onScrubChange={scrubStore.set}
           reloading={reloading}
           seekDisplayTarget={seekDisplayTarget}
@@ -952,7 +962,7 @@ export interface PlayerControlsProps {
   offsetStart: number;
   onSeek: (trueTime: number) => void;
   onSeekPreview?: (time: number | null) => void;
-  previewPending?: boolean;
+  previewPendingStore?: ScrubPendingStore;
   onSeekBy: (seconds: number) => void;
   onPause: () => void;
   disableSeekArrows?: boolean;
@@ -1039,7 +1049,7 @@ export function PlayerControls({
   offsetStart,
   onSeek,
   onSeekPreview,
-  previewPending,
+  previewPendingStore,
   onSeekBy,
   onPause,
   disableSeekArrows,
@@ -1692,7 +1702,7 @@ export function PlayerControls({
           offsetStart={offsetStart}
           onSeek={onSeek}
           onSeekPreview={onSeekPreview}
-          previewPending={previewPending}
+          previewPendingStore={previewPendingStore}
           onSeekBy={onSeekBy}
           reloading={reloading}
           seekDisplayTarget={seekDisplayTarget}

@@ -102,3 +102,33 @@
   z-index: 1;
   pointer-events: auto;
 }
+
+@keyframes scrubber-dwell-ring {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0.95;
+  }
+}
+
+.scrubber-dwell-ring {
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  animation-name: scrubber-dwell-ring;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrubber-dwell-ring {
+    animation: none;
+    opacity: 0.75;
+    transform: translate(-50%, -50%) scale(1.6);
+  }
+}

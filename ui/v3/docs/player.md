@@ -249,18 +249,24 @@ the freeze frame and is not the saved cover. Release commits the selected
 timestamp to the main player before the existing thumbnail action can save its
 full-resolution frame.
 
-Unbuffered fine seeks are throttled at 120 ms, with a fixed pending deadline;
-continuous movement cannot indefinitely postpone a request. The stream owns
+Unbuffered fine seeks are throttled at 120 ms (leading-edge once the preview
+session is warm, or immediate after a settled fast sweep), with a fixed pending
+deadline; continuous movement cannot indefinitely postpone a request. The stream owns
 its transcode session, never the main player's lease or audio state. Its hls.js
 buffer target is four seconds ahead, capped at six, with 15 seconds behind and
 a 1 MiB byte target (not a hard memory limit). Loading stops when the requested
-frame arrives. The server suspends encoding approximately four seconds ahead.
-Source frame cadence is retained, with no B-frame reordering delay.
+frame arrives. The server suspends encoding approximately four seconds ahead,
+wakes its segment monitor immediately on arrival and restart, serves cached
+segments directly, and restarts scrub transcodes when seeking more than two
+segments ahead. Source frame cadence is retained, with no B-frame reordering delay.
 The preview controller waits for hls.js to finish its initial fragment append
 and starting position before seeking. A native decoder error gets one deferred
 media reattachment under the same preview lease. A second decoder failure or a
 fatal download error disables that preview; neither restarts the main player.
-HDR preview pixels are tone-mapped to SDR; the main stream's HDR mode is unchanged.
+HDR preview pixels are scaled to 240p at 10-bit precision and tone-mapped to SDR
+using the same static software tone mapper as keyframe stills (avoiding
+`tonemap_opencl`'s temporal peak/average exposure shifts across scrub seeks and
+stills); the main stream's HDR mode is unchanged.
 Normal 240p encoding targets 1 Mbps, or 1.5 Mbps above 30 fps, while filling that
 window. It does not download a second copy of the entire video, and only a
 foreground gesture starts it.
@@ -297,11 +303,14 @@ Releasing at a preview target still being decoded reuses the pending native seek
 it does not issue a second seek to the same time.
 
 Touch scrubbing supports precision seeking in scene detail, both lightboxes and
-TV. A 650 ms hold starts a preview without changing
-the timeline scale. Precision zoom requires a further 2-second stationary hold.
+TV. A 500 ms hold starts a preview without changing
+the timeline scale. Precision zoom requires a further 1.2-second stationary hold
+with a subtle CSS dwell ring around the thumb.
 When using the small preview stream, that hold starts only after its requested
 frame is decoded; streaming delays and keyframe stills, cached or fetched, do
-not count toward it. Each further zoom requires another 2-second pause;
+not count toward it, and touch micro-jitter within the dwell slop does not
+trigger new remote seeks that would reset the hold. Each further zoom requires
+another 1.2-second pause;
 the movement allowance tightens to 2 px at 4× and 1 px from 16× onward, so fine
 adjustments restart the dwell. Each new window anchors its dwell at the current
 finger position. Each dwell narrows the visible range

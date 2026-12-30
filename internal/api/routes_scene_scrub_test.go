@@ -70,7 +70,7 @@ func TestScrubPreviewRequest(t *testing.T) {
 func TestSignedStreamURLAuthorizesKeyframePreviews(t *testing.T) {
 	c := config.NewEmpty()
 	c.SetString(config.Username, "owner")
-	c.SetPassword("test password")
+	require.NoError(t, c.SetPassword("test password"))
 	c.SetString(config.SessionStoreKey, strings.Repeat("k", 32))
 	c.SetString(config.JWTSignKey, "keyframe-signing-key")
 	handler := authenticateHandler(c, session.NewStore(c))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

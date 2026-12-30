@@ -95,7 +95,7 @@ func TestSceneStreamNativeAPIContract(t *testing.T) {
 			}
 			if auth == "signed user" {
 				cfg.SetString(config.Username, "owner")
-				cfg.SetPassword("test-password")
+				require.NoError(t, cfg.SetPassword("test-password"))
 				requestCtx = session.SetCurrentUserID(ctx, "owner")
 			}
 			result := request(requestCtx, query, id)

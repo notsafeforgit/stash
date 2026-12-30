@@ -48,7 +48,9 @@ func run() error {
 	cfg.SetString(config.Host, "127.0.0.1")
 	cfg.SetInt(config.Port, port)
 	cfg.SetString(config.Username, "owner")
-	cfg.SetPassword("stack +& password")
+	if err := cfg.SetPassword("stack +& password"); err != nil {
+		return err
+	}
 	cfg.SetString(config.ApiKey, "stack-test-api-key")
 	cfg.SetBool(config.NoBrowser, true)
 	cfg.SetBool(config.LogAccess, false)

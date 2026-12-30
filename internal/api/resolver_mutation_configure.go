@@ -310,12 +310,16 @@ func (r *mutationResolver) ConfigureGeneral(ctx context.Context, input ConfigGen
 			if input.NewPassword != nil {
 				return nil, errors.New("newPassword and clearPassword cannot be used together")
 			}
-			c.SetPassword("")
+			if err := c.SetPassword(""); err != nil {
+				return nil, fmt.Errorf("error clearing password: %w", err)
+			}
 		} else if input.NewPassword != nil {
-			if len(*input.NewPassword) == 0 || len(*input.NewPassword) > 72 {
+			if len(*input.NewPassword) == 0 || config.ValidatePasswordLength(*input.NewPassword) != nil {
 				return nil, errors.New("newPassword must contain 1 to 72 UTF-8 bytes; use clearPassword to remove it")
 			}
-			c.SetPassword(*input.NewPassword)
+			if err := c.SetPassword(*input.NewPassword); err != nil {
+				return nil, fmt.Errorf("error setting password: %w", err)
+			}
 		}
 
 		setConfigInt(c, config.MaxSessionAge, input.MaxSessionAge)

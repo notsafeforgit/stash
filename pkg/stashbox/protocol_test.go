@@ -156,7 +156,7 @@ func TestProtocolFingerprintBatchesPreserveAlgorithmsAndPositions(t *testing.T) 
 		{{Type: "sha256", Fingerprint: "not-a-stash-box-matching-algorithm"}},
 	}
 	for i := 2; i <= 41; i++ {
-		inputs = append(inputs, models.Fingerprints{{Type: models.FingerprintTypeMD5, Fingerprint: fmt.Sprintf("%032x", i)}})
+		inputs = append(inputs, models.Fingerprints{{Type: models.FingerprintTypeOshash, Fingerprint: fmt.Sprintf("%016x", i)}})
 	}
 	results, err := client.FindScenesByFingerprints(context.Background(), inputs)
 	require.NoError(t, err)
@@ -169,7 +169,12 @@ func TestProtocolFingerprintBatchesPreserveAlgorithmsAndPositions(t *testing.T) 
 		}
 		require.Len(t, results[index], 1)
 		scene := results[index][0]
-		assert.Equal(t, "remote-"+fingerprints[0].String(), *scene.RemoteSiteID)
+		expectedHash := fingerprints[0].String()
+		if index == 0 {
+			// MD5 is not sent to Stash-Box; OSHASH is the first sent fingerprint.
+			expectedHash = fingerprints[1].String()
+		}
+		assert.Equal(t, "remote-"+expectedHash, *scene.RemoteSiteID)
 		require.NotNil(t, scene.Studio)
 		assert.Equal(t, "remote-studio", *scene.Studio.RemoteSiteID)
 		require.Len(t, scene.Tags, 1)
@@ -182,7 +187,7 @@ func TestProtocolFingerprintBatchesPreserveAlgorithmsAndPositions(t *testing.T) 
 	var variables map[string][]json.RawMessage
 	require.NoError(t, json.Unmarshal(first.Variables, &variables))
 	require.Len(t, variables["fingerprints"], 40)
-	assert.JSONEq(t, `[{"algorithm":"MD5","hash":"00000000000000000000000000000001"},{"algorithm":"OSHASH","hash":"0123456789abcdef"},{"algorithm":"PHASH","hash":"8000000000000000"}]`, string(variables["fingerprints"][0]))
+	assert.JSONEq(t, `[{"algorithm":"OSHASH","hash":"0123456789abcdef"},{"algorithm":"PHASH","hash":"8000000000000000"}]`, string(variables["fingerprints"][0]))
 	require.NoError(t, json.Unmarshal((<-requests).Variables, &variables))
 	assert.Len(t, variables["fingerprints"], 1)
 }
@@ -199,7 +204,7 @@ func TestProtocolFingerprintInvalidBatchFails(t *testing.T) {
 			})
 			var err error
 			require.NotPanics(t, func() {
-				_, err = client.FindSceneByFingerprints(context.Background(), models.Fingerprints{{Type: models.FingerprintTypeMD5, Fingerprint: "00000000000000000000000000000001"}})
+				_, err = client.FindSceneByFingerprints(context.Background(), models.Fingerprints{{Type: models.FingerprintTypeOshash, Fingerprint: "0123456789abcdef"}})
 			})
 			require.Error(t, err)
 		})
@@ -242,9 +247,8 @@ func TestProtocolFingerprintSubmissionUsesSelectedEndpoint(t *testing.T) {
 	ok, err := client.SubmitFingerprints(context.Background(), scenes)
 	require.NoError(t, err)
 	assert.True(t, ok)
-	require.Len(t, requests, 3)
+	require.Len(t, requests, 2)
 	for _, fingerprint := range []string{
-		`{"algorithm":"MD5","hash":"00000000000000000000000000000001","duration":123}`,
 		`{"algorithm":"OSHASH","hash":"0123456789abcdef","duration":123}`,
 		`{"algorithm":"PHASH","hash":"ffffffffffffffff","duration":123}`,
 	} {

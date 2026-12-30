@@ -515,7 +515,9 @@ function AccessStep({
   const username = input.initialUsername ?? "";
   const password = input.initialPassword ?? "";
   const usernameInvalid = username.trim() !== username;
-  const passwordInvalid = Boolean(username) && !password;
+  const passwordMissing = Boolean(username) && !password;
+  const passwordTooLong = new TextEncoder().encode(password).length > 72;
+  const passwordInvalid = passwordMissing || passwordTooLong;
 
   return (
     <div className="space-y-6">
@@ -575,9 +577,17 @@ function AccessStep({
               {showPassword ? <EyeOffIcon /> : <EyeIcon />}
             </Button>
           </div>
-          {passwordInvalid && (
+          {passwordMissing && (
             <FieldDescription>
               <FormattedMessage id="setup.credentials.password_invalid" />
+            </FieldDescription>
+          )}
+          {passwordTooLong && (
+            <FieldDescription>
+              <FormattedMessage
+                id="config.general.auth.password_length"
+                defaultMessage="Use at most 72 UTF-8 bytes for the password."
+              />
             </FieldDescription>
           )}
         </Field>
@@ -718,9 +728,11 @@ export function SetupWizard({
   const overrides = configurationData?.configuration.general;
   const accessInvalid = useMemo(() => {
     const username = input.initialUsername ?? "";
+    const password = input.initialPassword ?? "";
     return (
       username.trim() !== username ||
-      (Boolean(username) && !input.initialPassword)
+      (Boolean(username) && !password) ||
+      new TextEncoder().encode(password).length > 72
     );
   }, [input.initialPassword, input.initialUsername]);
 

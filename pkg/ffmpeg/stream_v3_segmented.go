@@ -904,11 +904,12 @@ func (s *v3RunningStream) makeStreamArgs(sm *StreamManager, segment int) Args {
 	args = args.Input(s.vf.Path)
 
 	var videoFilter VideoFilter
-	if preserveHDR {
+	switch {
+	case preserveHDR:
 		videoFilter = hlsHEVCFilter(codec, s.vf, s.maxTranscodeSize, fullhw, s.sourceColor)
-	} else if toneMap && s.streamType == V3StreamTypeHLSScrub {
+	case toneMap && s.streamType == V3StreamTypeHLSScrub:
 		videoFilter, _ = sm.encoder.hlsScrubHDRFilter(codec, s.vf, s.maxTranscodeSize, s.sourceColor, fullhw)
-	} else {
+	default:
 		videoFilter = sm.encoder.hwMaxResFilter(codec, s.vf, s.maxTranscodeSize, fullhw)
 		if toneMap {
 			toneMapFilter, _ := sm.encoder.hlsHDRFilter(codec, s.sourceColor, fullhw)

@@ -1,11 +1,6 @@
 // Typescript currently does not implement the intl Unit interface
 type Unit =
-  | "byte"
-  | "kibibyte"
-  | "mebibyte"
-  | "gibibyte"
-  | "tebibyte"
-  | "pebibyte";
+  "byte" | "kibibyte" | "mebibyte" | "gibibyte" | "tebibyte" | "pebibyte";
 const Units: Unit[] = [
   "byte",
   "kibibyte",

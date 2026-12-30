@@ -28,10 +28,7 @@ export interface OfflineCardItem {
 }
 
 export type OfflineStatusFilter =
-  | "complete"
-  | "downloading"
-  | "queued"
-  | "error";
+  "complete" | "downloading" | "queued" | "error";
 
 export interface OfflineExtraFilter {
   /** Empty set means "no status filter" (show everything). */

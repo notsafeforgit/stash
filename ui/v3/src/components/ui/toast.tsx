@@ -17,12 +17,7 @@ export interface ToastOptions {
 }
 
 type ToastKind =
-  | "default"
-  | "success"
-  | "info"
-  | "warning"
-  | "error"
-  | "loading";
+  "default" | "success" | "info" | "warning" | "error" | "loading";
 
 const DEFAULT_DURATION = 4000;
 

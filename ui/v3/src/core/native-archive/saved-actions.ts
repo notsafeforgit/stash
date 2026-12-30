@@ -54,11 +54,7 @@ export const savedActionSearchSchema = z.object({
   family: savedActionFamilySchema.default("account_ownership"),
 });
 export type SavedActionState =
-  | "pending"
-  | "rejected"
-  | "admitted"
-  | "batch"
-  | "unreadable";
+  "pending" | "rejected" | "admitted" | "batch" | "unreadable";
 export interface SavedActionSummary {
   key: string;
   state: SavedActionState;

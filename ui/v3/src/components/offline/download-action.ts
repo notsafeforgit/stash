@@ -35,11 +35,7 @@ import {
 import { useServerCapabilities } from "./use-server-capabilities";
 
 export type DownloadStatus =
-  | "idle"
-  | "queued"
-  | "downloading"
-  | "complete"
-  | "error";
+  "idle" | "queued" | "downloading" | "complete" | "error";
 
 export interface SceneDownloadAction {
   /** UI label appropriate for the current state. */

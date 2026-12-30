@@ -13,8 +13,7 @@ export function seededValue(seed: number, key: string): number {
   return (hash >>> 0) / 4294967296;
 }
 export type TvPlaybackPlan =
-  | { kind: "ready"; range: PlaybackRange }
-  | { kind: "invalid"; reason: string };
+  { kind: "ready"; range: PlaybackRange } | { kind: "invalid"; reason: string };
 export function tvPlaybackPlan(
   scene: SceneTiming,
   settings: TvSettings,

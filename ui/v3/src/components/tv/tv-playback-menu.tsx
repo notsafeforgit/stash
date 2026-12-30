@@ -16,11 +16,7 @@ import { TvSelect } from "./tv-select";
 import { tvActionLabels } from "./tv-action-labels";
 import type { TvScene, useTvMutations } from "./use-tv-mutations";
 export type TvPlaybackMenuAction =
-  | "rating"
-  | "volume"
-  | "speed"
-  | "subtitles"
-  | "quality";
+  "rating" | "volume" | "speed" | "subtitles" | "quality";
 
 export function TvPlaybackMenu({
   action,

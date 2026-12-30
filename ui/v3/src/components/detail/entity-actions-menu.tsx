@@ -38,9 +38,7 @@ interface EntityActionGroup {
 }
 
 export type EntityActionItem =
-  | EntityAction
-  | EntityActionGroup
-  | { key: string; separator: true };
+  EntityAction | EntityActionGroup | { key: string; separator: true };
 
 function EntityActionsContent({
   items,

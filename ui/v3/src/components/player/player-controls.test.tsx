@@ -389,6 +389,7 @@ it("supports desktop click-and-hold on the gesture surface without toggling paus
   await act(async () => root.render(<PlayerSession key="desktop" />));
   const media = video();
   await act(async () => {
+    media.src = "https://example.test/scene.mp4";
     media.currentTime = 1;
     media.playbackRate = 1;
     Object.defineProperty(media, "paused", {
@@ -408,16 +409,14 @@ it("supports desktop click-and-hold on the gesture surface without toggling paus
     type: string,
     coords: { x: number; y: number },
   ) => {
-    const event = new MouseEvent(type, {
+    const event = new PointerEvent(type, {
       bubbles: true,
       cancelable: true,
       button: 0,
       clientX: coords.x,
       clientY: coords.y,
-    });
-    Object.defineProperties(event, {
-      pointerId: { value: 7 },
-      pointerType: { value: "mouse" },
+      pointerId: 7,
+      pointerType: "mouse",
     });
     target.dispatchEvent(event);
   };

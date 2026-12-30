@@ -72,9 +72,7 @@ type FocusTarget =
 /** Base UI took `false` or a ref for focus. ui-sdk takes keywords, elements,
  * selectors or functions, so refs become functions and `false` means "none". */
 export type OverlayFocus =
-  | FocusTarget
-  | boolean
-  | RefObject<HTMLElement | null>;
+  FocusTarget | boolean | RefObject<HTMLElement | null>;
 
 export function overlayFocus(
   value: OverlayFocus | undefined,

@@ -1,11 +1,7 @@
 import type * as GQL from "src/core/generated-graphql";
 
 export type PerformerCollision =
-  | "stash_mismatch"
-  | "birthdate"
-  | "country"
-  | "ethnicity"
-  | "gender";
+  "stash_mismatch" | "birthdate" | "country" | "ethnicity" | "gender";
 
 type RemotePerformer = Pick<
   GQL.ScrapedScenePerformerDataFragment,

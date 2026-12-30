@@ -134,11 +134,7 @@ type ImageDuplicate =
 type ImageGroup = ImageDuplicate[];
 type ImageDuplicateFile = ImageDuplicate["visual_files"][number];
 type ImageSortColumn =
-  | "details"
-  | "metadata"
-  | "filesize"
-  | "resolution"
-  | "color";
+  "details" | "metadata" | "filesize" | "resolution" | "color";
 type SortDirection = "asc" | "desc";
 type ImageSortState = {
   column: ImageSortColumn;

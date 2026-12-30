@@ -1079,9 +1079,7 @@ export class NumberCriterion extends ModifierCriterion<INumberValue> {
 }
 
 type HierarchicalCountRawValue =
-  | number
-  | INumberValue
-  | IHierarchicalCountValue;
+  number | INumberValue | IHierarchicalCountValue;
 
 function normalizeHierarchicalCountValue(
   value: HierarchicalCountRawValue | undefined,

@@ -343,6 +343,7 @@ function ComboboxContent({
   const resolvedAnchor = useResolvedAnchor(anchor);
   return (
     <ComboboxContentPrimitive
+      data-drawer-no-drag=""
       side={side}
       sideOffset={sideOffset}
       align={align}
@@ -354,7 +355,7 @@ function ComboboxContent({
       }
       container={container}
       className={cn(
-        "isolate z-50 max-w-(--available-width)",
+        "isolate z-50 max-w-(--available-width) overscroll-contain",
         anchor != null
           ? "min-w-(--anchor-width)"
           : "min-w-[calc(var(--anchor-width)+--spacing(7))]",

@@ -53,7 +53,6 @@ test("gallery studio tags preserve tag depth and studio hierarchy on mobile", as
   const condition = page.locator(".filter-condition-shell");
   const field = condition.getByRole("combobox").first();
   await field.tap();
-  await field.fill("Studio Tags");
   await page.getByRole("option", { name: /^Studio Tags\b/ }).tap();
   await condition.getByPlaceholder("Search…").fill("Studio category");
   await page
@@ -95,7 +94,7 @@ test("gallery studio tags preserve tag depth and studio hierarchy on mobile", as
   const applied = filters.at(-1);
   await page.reload();
   await page.getByRole("button", { name: "Filters", exact: true }).tap();
-  await expect(field).toHaveValue("Studio Tags");
+  await expect(field).toHaveText("Studio Tags");
   await expect(
     condition.getByRole("switch", { name: "Include sub-tags" }),
   ).toBeChecked();

@@ -79,10 +79,7 @@ export function usePinnedFields(mode: FilterMode) {
 // ── Criterion render-prop helpers ─────────────────────────────────────────────
 
 type HierarchyMode =
-  | "exact"
-  | "ancestors"
-  | "descendants"
-  | "ancestors_descendants";
+  "exact" | "ancestors" | "descendants" | "ancestors_descendants";
 
 const hierarchyModeMessageIDs: Record<HierarchyMode, string> = {
   exact: "studio_tag_hierarchy_mode.exact",
@@ -136,6 +133,7 @@ const FieldComboBox: React.FC<{
   currentLabel: string;
   options: ReturnType<typeof astCriterionOptions>;
   pinnedFields: CriterionType[];
+  searchable?: boolean;
   onChange: (value: CriterionType) => void;
   onTogglePinned: (value: CriterionType) => void;
 }> = ({
@@ -143,6 +141,7 @@ const FieldComboBox: React.FC<{
   currentLabel,
   options,
   pinnedFields,
+  searchable = true,
   onChange,
   onTogglePinned,
 }) => {
@@ -167,6 +166,7 @@ const FieldComboBox: React.FC<{
       pinnedSectionLabel="Pinned"
       allSectionLabel="All fields"
       triggerClassName="w-full"
+      searchable={searchable}
       onSelect={(v) => onChange(v as CriterionType)}
       renderItemAddon={(v, isPinned) => (
         <PinButton
@@ -319,6 +319,7 @@ const ConditionEditorComponent: React.FC<ConditionEditorProps> = ({
                   })}
                   options={criterionOptions}
                   pinnedFields={pinnedFields}
+                  searchable={!isNarrow}
                   onChange={onChangeField}
                   onTogglePinned={onTogglePinnedField}
                 />

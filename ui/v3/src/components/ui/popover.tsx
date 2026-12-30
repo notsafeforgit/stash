@@ -67,6 +67,7 @@ function PopoverContent({
 }: PopoverContentProps) {
   return (
     <PopoverContentPrimitive
+      data-drawer-no-drag=""
       align={align}
       alignOffset={alignOffset}
       side={side}
@@ -74,7 +75,7 @@ function PopoverContent({
       anchor={anchor}
       initialFocus={overlayFocus(initialFocus)}
       finalFocus={overlayFocus(finalFocus)}
-      className={cn("w-72", positionerClassName, className)}
+      className={cn("w-72 overscroll-contain", positionerClassName, className)}
       {...props}
     />
   );

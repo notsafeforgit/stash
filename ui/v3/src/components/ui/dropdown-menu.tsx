@@ -93,6 +93,7 @@ function DropdownMenuContent({
   const overlay = useOverlayContainerElement();
   return (
     <MenuContent
+      data-drawer-no-drag=""
       container={container ?? overlay}
       onKeyDown={containEscape(onKeyDown)}
       side={side}
@@ -101,7 +102,7 @@ function DropdownMenuContent({
       sideOffset={sideOffset}
       finalFocus={finalFocus === false ? "none" : finalFocus}
       className={cn(
-        "z-50 w-(--anchor-width) overflow-x-hidden",
+        "z-50 w-(--anchor-width) overflow-x-hidden overscroll-contain",
         positionerClassName,
         className,
       )}

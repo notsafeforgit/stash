@@ -123,13 +123,14 @@ function SelectContent({
   const container = useOverlayContainerElement();
   return (
     <SelectContentPrimitive
+      data-drawer-no-drag=""
       side={side}
       sideOffset={sideOffset}
       align={align}
       alignOffset={alignOffset}
       alignItemWithTrigger={alignItemWithTrigger}
       container={container}
-      className={cn("isolate z-50", className)}
+      className={cn("isolate z-50 overscroll-contain touch-pan-y", className)}
       style={
         visibleItems !== undefined
           ? { maxHeight: `${visibleItems * ITEM_HEIGHT_REM}rem`, ...style }

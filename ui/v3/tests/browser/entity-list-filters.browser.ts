@@ -10,7 +10,6 @@ test("mobile text case toggle persists in URLs and remains independent of the op
   const condition = page.locator(".filter-condition-shell");
   const field = condition.getByRole("combobox").first();
   await field.tap();
-  await field.fill("Details");
   await page.getByRole("option", { name: /^Details\b/ }).tap();
   await condition.getByRole("textbox").fill("Bright");
   await expect(page).toHaveURL(/fa=/);
@@ -67,13 +66,16 @@ for (const kind of ["image", "scene"] as const) {
       const field = conditions.nth(1).getByRole("combobox").first();
       await field.tap();
       await expect(field).toHaveAttribute("aria-expanded", "true");
-      await field.fill("Details");
-      await expect(page.getByRole("option")).toHaveCount(1);
+      if (width >= 768) {
+        await field.fill("Details");
+        await expect(page.getByRole("option")).toHaveCount(1);
+      }
       const option = page.getByRole("option", { name: /^Details\b/ });
       if (width < 768) await option.tap();
       else await option.click();
       await expect(field).toHaveAttribute("aria-expanded", "false");
-      await expect(field).toHaveValue("Details");
+      if (width < 768) await expect(field).toHaveText("Details");
+      else await expect(field).toHaveValue("Details");
       await expect(field).toBeFocused();
       await page
         .getByRole("button", { name: "Add subgroup", exact: true })
@@ -152,4 +154,67 @@ test("the mobile filter sheet fits above the on-screen keyboard", async ({
       return box ? Math.round(box.y + box.height) : null;
     })
     .toBe(844);
+});
+
+test("mobile filter drawer uses a normal select and scrolling it does not move the drawer", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/lightbox-list?kind=scene");
+  await page.getByRole("button", { name: "Filters", exact: true }).tap();
+  const sheet = page.getByRole("dialog", { name: "Filters", exact: true });
+  await expect(sheet).toBeVisible();
+  await page.getByRole("button", { name: "Add first condition" }).tap();
+
+  const condition = page.locator(".filter-condition-shell");
+  const field = condition.getByRole("combobox").first();
+  expect(await field.evaluate((el) => el.tagName)).toBe("BUTTON");
+  await field.tap();
+  await expect(field).toHaveAttribute("aria-expanded", "true");
+
+  const listbox = page.locator('[data-slot="select-content"]');
+  await expect(listbox).toBeVisible();
+  await expect(listbox.locator("input")).toHaveCount(0);
+
+  // Dragging downward inside the select popup must not drag the background drawer.
+  const initialSheetTop = await sheet.evaluate(
+    (el) => el.getBoundingClientRect().top,
+  );
+  const listBox = await listbox.boundingBox();
+  if (!listBox) throw new Error("Missing select popup bounding box");
+  const lx = listBox.x + listBox.width / 2;
+  const ly = listBox.y + 40;
+  await page.mouse.move(lx, ly);
+  await page.mouse.down();
+  await page.mouse.move(lx, ly + 160, { steps: 6 });
+  await expect(sheet).not.toHaveAttribute("data-dragging");
+  expect(
+    Math.round(
+      (await sheet.evaluate((el) => el.getBoundingClientRect().top)) -
+        initialSheetTop,
+    ),
+  ).toBe(0);
+  await page.mouse.up();
+
+  await page.getByRole("option", { name: /^Details\b/ }).tap();
+  await expect(field).toHaveAttribute("aria-expanded", "false");
+  await expect(field).toHaveText("Details");
+
+  // Dragging downward inside the filter drawer's scrollable body must not drag the drawer.
+  const body = sheet.locator("[data-drawer-no-drag]").first();
+  const bodyBox = await body.boundingBox();
+  if (!bodyBox) throw new Error("Missing drawer scroll body");
+  const bx = bodyBox.x + bodyBox.width / 2;
+  const by = bodyBox.y + 40;
+  await page.mouse.move(bx, by);
+  await page.mouse.down();
+  await page.mouse.move(bx, by + 160, { steps: 6 });
+  await expect(sheet).not.toHaveAttribute("data-dragging");
+  expect(
+    Math.round(
+      (await sheet.evaluate((el) => el.getBoundingClientRect().top)) -
+        initialSheetTop,
+    ),
+  ).toBe(0);
+  await page.mouse.up();
 });

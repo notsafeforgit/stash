@@ -255,7 +255,7 @@ function renderItem(
   const isPinned = pinnedValues?.includes(option.value) ?? false;
   return (
     <ComboboxItem key={option.value} value={option.value} label={option.label}>
-      <span className="min-w-0 truncate">{option.label}</span>
+      <span className="min-w-0 flex-1 truncate">{option.label}</span>
       {renderItemAddon?.(option.value, isPinned)}
     </ComboboxItem>
   );
@@ -269,7 +269,7 @@ function renderSelectItem(
   const isPinned = pinnedValues?.includes(option.value) ?? false;
   return (
     <SelectItem key={option.value} value={option.value} label={option.label}>
-      <span className="min-w-0 truncate">{option.label}</span>
+      <span className="min-w-0 flex-1 truncate">{option.label}</span>
       {renderItemAddon?.(option.value, isPinned)}
     </SelectItem>
   );

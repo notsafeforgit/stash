@@ -19,10 +19,7 @@ import { useIntl } from "react-intl";
 import { PinnableComboBox } from "src/components/ui/pinnable-combo-box";
 
 type HierarchyMode =
-  | "exact"
-  | "ancestors"
-  | "descendants"
-  | "ancestors_descendants";
+  "exact" | "ancestors" | "descendants" | "ancestors_descendants";
 
 interface TagsFilterProps {
   criterion: TagsCriterion;
@@ -127,6 +124,7 @@ const StudioTagHierarchySelector: React.FC<{
       </Label>
       <PinnableComboBox
         id={hierarchyId}
+        searchable={false}
         currentLabel={
           hierarchyModeOptions.find((o) => o.value === currentMode)?.label ??
           currentMode

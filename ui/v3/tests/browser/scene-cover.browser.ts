@@ -69,10 +69,17 @@ for (const width of [390, 1280]) {
           await page
             .getByRole("button", { name: "Add first condition", exact: true })
             .click();
-          await page
-            .getByRole("combobox", { name: "Title", exact: true })
-            .click();
-          await page.getByPlaceholder("Search fields…").fill("Cover frame");
+          if (mobile) {
+            await page
+              .getByRole("combobox")
+              .filter({ hasText: "Title" })
+              .click();
+          } else {
+            await page
+              .getByRole("combobox", { name: "Title", exact: true })
+              .click();
+            await page.getByPlaceholder("Search fields…").fill("Cover frame");
+          }
           await page.getByRole("option", { name: /^Cover frame\b/ }).click();
           const value = page
             .getByRole("combobox")

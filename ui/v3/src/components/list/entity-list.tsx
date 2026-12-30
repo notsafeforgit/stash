@@ -275,7 +275,12 @@ export const EntityList: React.FC<EntityListProps> = ({
                 </BottomSheetDescription>
               )}
             </BottomSheetHeader>
-            <div className="flex-1 overflow-y-auto">{sidebarContent}</div>
+            <div
+              data-drawer-no-drag=""
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y"
+            >
+              {sidebarContent}
+            </div>
           </BottomSheet>
         )}
 

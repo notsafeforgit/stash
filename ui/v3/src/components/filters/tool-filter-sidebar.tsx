@@ -142,7 +142,12 @@ export function ToolFilterSidebar({
             )}
           </BottomSheetTitle>
         </BottomSheetHeader>
-        <div className="flex-1 overflow-y-auto p-3">{sidebarContent}</div>
+        <div
+          data-drawer-no-drag=""
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y p-3"
+        >
+          {sidebarContent}
+        </div>
       </BottomSheet>
     );
   }

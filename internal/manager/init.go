@@ -322,7 +322,86 @@ func (s *Manager) ReadyLibrary(ctx context.Context) error {
 		return err
 	}
 	history := sqlite.NewLibraryJobHistory(s.Database)
-	return s.JobManager.EnableHistory(ctx, history, func(ctx context.Context) ([]job.Restoration, error) {
+	if err := s.JobManager.EnableHistory(ctx, history, func(ctx context.Context) ([]job.Restoration, error) {
 		return s.restoreBulkUpdates(ctx, history)
-	})
+	}); err != nil {
+		return err
+	}
+	s.startOperationalRetentionLoop()
+	return nil
+}
+
+const (
+	operationalRetentionInitialDelay    = 1 * time.Hour
+	operationalRetentionInterval        = 24 * time.Hour
+	operationalRetentionVacuumPageLimit = 65536 // 256 MiB at 4 KiB page size
+)
+
+func (s *Manager) startOperationalRetentionLoop() {
+	if s.Database == nil {
+		return
+	}
+	s.retentionMu.Lock()
+	if s.retentionDone != nil {
+		s.retentionMu.Unlock()
+		return
+	}
+	loopCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	s.retentionCancel = cancel
+	s.retentionDone = done
+	s.retentionMu.Unlock()
+
+	go func() {
+		defer close(done)
+		runOnce := func() {
+			if s.Database.Ready() != nil {
+				return
+			}
+			cutoff := time.Now().Add(-sqlite.DefaultOperationalHistoryRetention)
+			res, err := s.Database.PruneOperationalHistory(loopCtx, cutoff, nil)
+			if err != nil {
+				if loopCtx.Err() == nil {
+					logger.Warnf("Operational history retention prune failed: %v", err)
+				}
+				return
+			}
+			reclaimed, vacErr := s.Database.IncrementalVacuum(loopCtx, operationalRetentionVacuumPageLimit)
+			if vacErr != nil && loopCtx.Err() == nil {
+				logger.Warnf("Incremental vacuum after retention prune failed: %v", vacErr)
+			}
+			if res.TotalDeleted() > 0 || reclaimed > 0 {
+				logger.Infof(
+					"Operational history retention pruned downloads=%d receipts=%d jobs=%d attempts=%d submissions=%d translation_targets=%d reclaimed_pages=%d",
+					res.AttachmentDownloads,
+					res.IngestReceipts,
+					res.ArchiveJobs,
+					res.ArchiveJobAttempts,
+					res.ArchiveJobSubmissions,
+					res.TranslationJobTargets,
+					reclaimed,
+				)
+			}
+		}
+
+		initial := time.NewTimer(operationalRetentionInitialDelay)
+		defer initial.Stop()
+		select {
+		case <-loopCtx.Done():
+			return
+		case <-initial.C:
+			runOnce()
+		}
+
+		ticker := time.NewTicker(operationalRetentionInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-loopCtx.Done():
+				return
+			case <-ticker.C:
+				runOnce()
+			}
+		}
+	}()
 }

@@ -7,9 +7,11 @@ import (
 
 	"github.com/stashapp/stash/pkg/job"
 	"github.com/stashapp/stash/pkg/logger"
+	"github.com/stashapp/stash/pkg/sqlite"
 )
 
 type Optimiser interface {
+	PruneOperationalHistory(ctx context.Context, cutoff time.Time, progress func(phase string, count int64)) (*sqlite.OperationalHistoryPruneResult, error)
 	Analyze(ctx context.Context) error
 	Vacuum(ctx context.Context) error
 }
@@ -20,11 +22,36 @@ type OptimiseDatabaseJob struct {
 
 func (j *OptimiseDatabaseJob) Execute(ctx context.Context, progress *job.Progress) error {
 	logger.Info("Optimising database")
-	progress.SetTotal(2)
+	progress.SetTotal(3)
 
 	start := time.Now()
 
 	var err error
+	var pruneResult *sqlite.OperationalHistoryPruneResult
+
+	progress.ExecuteTask("Pruning operational history", func() {
+		cutoff := time.Now().Add(-sqlite.DefaultOperationalHistoryRetention)
+		pruneResult, err = j.Optimiser.PruneOperationalHistory(ctx, cutoff, nil)
+		progress.Increment()
+	})
+	if job.IsCancelled(ctx) {
+		logger.Info("Stopping due to user request")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("error pruning operational history: %w", err)
+	}
+	if pruneResult != nil && pruneResult.TotalDeleted() > 0 {
+		logger.Infof(
+			"Pruned operational history older than 30 days: downloads=%d receipts=%d jobs=%d attempts=%d submissions=%d translation_targets=%d",
+			pruneResult.AttachmentDownloads,
+			pruneResult.IngestReceipts,
+			pruneResult.ArchiveJobs,
+			pruneResult.ArchiveJobAttempts,
+			pruneResult.ArchiveJobSubmissions,
+			pruneResult.TranslationJobTargets,
+		)
+	}
 
 	progress.ExecuteTask("Analyzing database", func() {
 		err = j.Optimiser.Analyze(ctx)

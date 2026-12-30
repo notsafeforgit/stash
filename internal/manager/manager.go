@@ -101,6 +101,10 @@ type Manager struct {
 	// fingerprintJobs holds the latest fingerprint submission job ID per stash-box endpoint
 	fingerprintJobs      map[string]string
 	fingerprintJobsMutex sync.Mutex
+
+	retentionMu     sync.Mutex
+	retentionCancel context.CancelFunc
+	retentionDone   chan struct{}
 }
 
 var instance *Manager
@@ -430,6 +434,12 @@ func (s *Manager) GetSystemStatus() *SystemStatus {
 
 // BeginShutdown stops new jobs and cancels media work before HTTP/worker draining.
 func (s *Manager) BeginShutdown() {
+	s.retentionMu.Lock()
+	cancel := s.retentionCancel
+	s.retentionMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	if s.JobManager != nil {
 		s.JobManager.Stop()
 	}
@@ -442,6 +452,16 @@ func (s *Manager) BeginShutdown() {
 // Native HTTP/worker shutdown must complete before calling this method.
 func (s *Manager) ShutdownContext(ctx context.Context) error {
 	s.BeginShutdown()
+	s.retentionMu.Lock()
+	done := s.retentionDone
+	s.retentionMu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for operational retention pruner: %w", ctx.Err())
+		}
+	}
 	if s.JobManager != nil {
 		if err := s.JobManager.Shutdown(ctx); err != nil {
 			return fmt.Errorf("waiting for background jobs: %w", err)

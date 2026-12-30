@@ -516,8 +516,13 @@ func (db *Database) Optimise(ctx context.Context) error {
 	return nil
 }
 
-// Vacuum runs a VACUUM on the database, rebuilding the database file into a minimal amount of disk space.
+// Vacuum runs a VACUUM on the database, rebuilding the database file into a
+// minimal amount of disk space and enabling incremental auto_vacuum so future
+// retention pruning can reclaim freed pages without another full VACUUM.
 func (db *Database) Vacuum(ctx context.Context) error {
+	if _, err := db.writeDB.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+		return err
+	}
 	_, err := db.writeDB.ExecContext(ctx, "VACUUM")
 	return err
 }

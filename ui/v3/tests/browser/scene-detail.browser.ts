@@ -104,6 +104,32 @@ test("the focused viewer fills the viewport and restores the same inline player"
     name: "Open scene viewer",
     exact: true,
   });
+  const openLayout = await open.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const playerRect = element
+      .closest("[data-scene-player]")!
+      .getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const contentRect = range.getBoundingClientRect();
+    return {
+      rect: { left: rect.left, right: rect.right, width: rect.width },
+      playerRight: playerRect.right,
+      contentRect: { left: contentRect.left, right: contentRect.right },
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    };
+  });
+  expect(openLayout.rect.right).toBeLessThanOrEqual(openLayout.playerRight);
+  expect(openLayout.contentRect.left).toBeGreaterThanOrEqual(
+    openLayout.rect.left - 1,
+  );
+  expect(openLayout.contentRect.right).toBeLessThanOrEqual(
+    openLayout.rect.right + 1,
+  );
+  expect(openLayout.scrollWidth).toBeLessThanOrEqual(
+    openLayout.clientWidth + 1,
+  );
   await open.tap();
   const viewer = page.getByRole("dialog", {
     name: "Scene viewer",

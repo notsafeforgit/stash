@@ -127,6 +127,7 @@ export function DirectorySelectionDialog({
               <Button
                 type="button"
                 variant="secondary"
+                size="icon"
                 onClick={add}
                 disabled={!currentDirectory.trim()}
                 aria-label={intl.formatMessage({

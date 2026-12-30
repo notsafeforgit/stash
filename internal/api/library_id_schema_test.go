@@ -19,7 +19,8 @@ func TestLibraryIDSchemaCoverage(t *testing.T) {
 			"Mutation.migrateHashNaming", "Mutation.migrateSceneScreenshots", "Mutation.migrateBlobs",
 			"Mutation.optimiseDatabase", "Mutation.runPluginTask", "Mutation.installPackages",
 			"Mutation.updatePackages", "Mutation.uninstallPackages", "Mutation.stopJob(job_id)",
-			"Mutation.sceneRegenerateCover", "BulkUpdateResult.job_id", "Job.id", "FindJobInput.id",
+			"Mutation.sceneRegenerateCover", "Mutation.submitStashBoxPendingFingerprints",
+			"BulkUpdateResult.job_id", "Job.id", "FindJobInput.id",
 		},
 		"plugin": {
 			"Query.pluginSettingsV3(plugin_id)", "Query.pluginSettingPreviewV3(plugin_id)", "Query.pluginQueryV3(plugin_id)",
@@ -32,7 +33,7 @@ func TestLibraryIDSchemaCoverage(t *testing.T) {
 			"Mutation.mediaShareRotate(id)", "Mutation.mediaShareRetry(id)", "MediaShareUpdateInput.id", "MediaShare.id",
 		},
 		"remote provider": {"Mutation.submitStashBoxSceneDraft", "Mutation.submitStashBoxPerformerDraft"},
-		"scraper":         {"Scraper.id", "ScraperSourceInput.scraper_id", "ScraperSource.scraper_id"},
+		"scraper":         {"Scraper.id", "ScraperSourceInput.scraper_id", "ScraperSource.scraper_id", "ScraperURLConflictSide.scraper_id"},
 		"source post":     {"GalleryMediaItem.source_post_uuid"},
 	}
 	domains := map[string]string{}

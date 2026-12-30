@@ -84,6 +84,7 @@ const (
 
 	MaxTranscodeSize          = "max_transcode_size"
 	MaxStreamingTranscodeSize = "max_streaming_transcode_size"
+	TranscodeSkipCodecs       = "transcode_skip_codecs"
 
 	// ffmpeg extra args options
 	TranscodeInputArgs      = "ffmpeg.transcode.input_args"
@@ -110,6 +111,8 @@ const (
 	spriteScreenshotSizeDefault = 160
 
 	PreviewPreset                 = "preview_preset"
+	PreviewCodec                  = "preview_codec"
+	TranscodeCodec                = "transcode_codec"
 	TranscodeHardwareAcceleration = "ffmpeg.hardware_acceleration"
 
 	SequentialScanning        = "sequential_scanning"
@@ -330,6 +333,8 @@ var (
 	defaultImageExtensions   = []string{"png", "jpg", "jpeg", "gif", "webp", "avif", "jxl"}
 	defaultGalleryExtensions = []string{"zip", "cbz"}
 	defaultMenuItems         = []string{"scenes", "images", "groups", "markers", "galleries", "performers", "studios", "tags"}
+	// only h264 plays in every browser
+	defaultTranscodeSkipCodecs = []string{"h264"}
 )
 
 type MissingConfigError struct {
@@ -1206,6 +1211,24 @@ func (i *Config) GetPreviewPreset() models.PreviewPreset {
 	return models.PreviewPreset(ret)
 }
 
+// GetPreviewCodec returns the codec for generated previews and marker previews. Defaults to H264.
+func (i *Config) GetPreviewCodec() models.GeneratedVideoCodec {
+	return getGeneratedVideoCodec(i.getString(PreviewCodec))
+}
+
+// GetTranscodeCodec returns the codec for generated transcodes. Defaults to H264.
+func (i *Config) GetTranscodeCodec() models.GeneratedVideoCodec {
+	return getGeneratedVideoCodec(i.getString(TranscodeCodec))
+}
+
+func getGeneratedVideoCodec(v string) models.GeneratedVideoCodec {
+	ret := models.GeneratedVideoCodec(v)
+	if !ret.IsValid() {
+		return models.GeneratedVideoCodecH264
+	}
+	return ret
+}
+
 func (i *Config) GetTranscodeHardwareAcceleration() bool {
 	return i.getBool(TranscodeHardwareAcceleration)
 }
@@ -1245,6 +1268,23 @@ func (i *Config) GetMaxStreamingTranscodeSize() models.StreamingResolutionEnum {
 	}
 
 	return models.StreamingResolutionEnum(ret)
+}
+
+// GetTranscodeSkipCodecs returns the video codecs for which generated
+// transcodes are skipped. Defaults to h264.
+func (i *Config) GetTranscodeSkipCodecs() []string {
+	var ret []string
+	for _, c := range i.getStringSlice(TranscodeSkipCodecs) {
+		if c = strings.ToLower(strings.TrimSpace(c)); c != "" {
+			ret = append(ret, c)
+		}
+	}
+
+	if len(ret) == 0 {
+		return defaultTranscodeSkipCodecs
+	}
+
+	return ret
 }
 
 func (i *Config) GetTranscodeInputArgs() []string {

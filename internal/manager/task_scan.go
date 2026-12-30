@@ -671,6 +671,11 @@ func getScanHandlers(options ScanMetadataInput, taskQueue *job.TaskQueue, progre
 	r := mgr.Repository
 	pluginCache := mgr.PluginCache
 
+	// one error per scan rather than an ffmpeg failure per scene; image previews still run where a video preview already exists
+	if options.ScanGeneratePreviews && !canEncode(IsGeneratedVideoCodecSupported, c.GetPreviewCodec(), "scan", "previews") {
+		options.ScanGeneratePreviews = false
+	}
+
 	return []file.Handler{
 		&file.FilteredHandler{
 			Filter: imageFileFilter(folders),
@@ -859,7 +864,7 @@ func (g *sceneGenerators) Generate(ctx context.Context, s *models.Scene, f *mode
 		runScanGenerator(ctx, g.sequentialScanning, g.taskQueue, fmt.Sprintf("Generating phash for %s", path), phashFn)
 	}
 
-	if t.ScanGeneratePreviews {
+	if t.ScanGeneratePreviews || t.ScanGenerateImagePreviews {
 		progress.AddTotal(1)
 		previewsFn := func(ctx context.Context) {
 			options := getGeneratePreviewOptions(GeneratePreviewOptionsInput{})
@@ -875,6 +880,7 @@ func (g *sceneGenerators) Generate(ctx context.Context, s *models.Scene, f *mode
 
 			taskPreview := GeneratePreviewTask{
 				Scene:               *s,
+				VideoPreview:        t.ScanGeneratePreviews,
 				ImagePreview:        t.ScanGenerateImagePreviews,
 				Options:             options,
 				Overwrite:           overwrite,

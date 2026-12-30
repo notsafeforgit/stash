@@ -16,6 +16,28 @@ import {
   SettingText,
 } from "src/components/settings/setting-row";
 
+const VIDEO_CODEC_LABELS: Record<GQL.GeneratedVideoCodec, string> = {
+  [GQL.GeneratedVideoCodec.H264]: "H.264",
+  [GQL.GeneratedVideoCodec.Hevc]: "HEVC (H.265)",
+  [GQL.GeneratedVideoCodec.Av1]: "AV1",
+};
+
+// Representative mp4 codec strings used only to warn if this browser cannot decode the selected codec.
+const VIDEO_CODEC_MIME_TYPES: Record<GQL.GeneratedVideoCodec, string> = {
+  [GQL.GeneratedVideoCodec.H264]: 'video/mp4; codecs="avc1.640028"',
+  [GQL.GeneratedVideoCodec.Hevc]: 'video/mp4; codecs="hvc1.1.6.L93.B0"',
+  [GQL.GeneratedVideoCodec.Av1]: 'video/mp4; codecs="av01.0.05M.08"',
+};
+
+function browserCanPlayCodec(codec: GQL.GeneratedVideoCodec): boolean {
+  if (typeof document === "undefined") return true;
+  return (
+    document
+      .createElement("video")
+      .canPlayType(VIDEO_CODEC_MIME_TYPES[codec]) !== ""
+  );
+}
+
 const TRANSCODE_RESOLUTIONS: {
   value: GQL.StreamingResolutionEnum;
   label: string;
@@ -290,6 +312,40 @@ function SettingsSystemPage() {
 
       <SettingsSection title={msg("config.system.transcoding", "Transcoding")}>
         <SettingSelect
+          label={msg("config.general.transcode_codec_head", "Transcode codec")}
+          description={
+            <>
+              {msg(
+                "config.general.transcode_codec_desc",
+                "Video codec for generated transcodes. Transcodes exist so the browser can play otherwise unsupported files, so pick a codec your browsers can decode. Applies to newly generated transcodes; run Generate with Overwrite to regenerate existing ones.",
+              )}
+              {general.transcodeCodec &&
+                !browserCanPlayCodec(general.transcodeCodec) && (
+                  <span className="mt-1 block text-amber-600 dark:text-amber-400">
+                    {msg(
+                      "config.general.video_codec_browser_unsupported",
+                      "This browser cannot play the selected codec, so videos generated with it will not play here.",
+                    )}
+                  </span>
+                )}
+            </>
+          }
+          value={general.transcodeCodec ?? GQL.GeneratedVideoCodec.H264}
+          options={Object.values(GQL.GeneratedVideoCodec).map((c) => {
+            const available = general.availableVideoCodecs?.includes(c) ?? true;
+            return {
+              value: c,
+              disabled: !available,
+              label: available
+                ? VIDEO_CODEC_LABELS[c]
+                : `${VIDEO_CODEC_LABELS[c]} (${msg("config.general.video_codec_unavailable", "not supported by ffmpeg")})`,
+            };
+          })}
+          onChange={(v) =>
+            save({ transcodeCodec: v as GQL.GeneratedVideoCodec })
+          }
+        />
+        <SettingSelect
           label={msg(
             "config.general.maximum_transcode_size_head",
             "Maximum transcode size",
@@ -337,6 +393,18 @@ function SettingsSystemPage() {
           )}
           checked={general.transcodeHardwareAcceleration}
           onChange={(v) => save({ transcodeHardwareAcceleration: v })}
+        />
+        <SettingStringList
+          label={msg(
+            "config.general.transcode_skip_codecs_head",
+            "Codecs that skip transcoding",
+          )}
+          description={msg(
+            "config.general.transcode_skip_codecs_desc",
+            "List of video codecs that your devices can play natively. Generating transcodes is skipped for these codecs. Use the codec names reported by ffprobe, for example h264, hevc, vp9, av1. MKV files are always transcoded. Defaults to h264; setting a list replaces this default, so include h264 if you still want it skipped.",
+          )}
+          value={general.transcodeSkipCodecs ?? []}
+          onChange={(v) => save({ transcodeSkipCodecs: v })}
         />
         <SettingStringList
           label={msg(
@@ -440,6 +508,38 @@ function SettingsSystemPage() {
             label: p,
           }))}
           onChange={(v) => save({ previewPreset: v as GQL.PreviewPreset })}
+        />
+        <SettingSelect
+          label={msg("config.general.preview_codec_head", "Preview codec")}
+          description={
+            <>
+              {msg(
+                "config.general.preview_codec_desc",
+                "Video codec for generated previews and marker previews. Applies to newly generated previews; run Generate with Overwrite to regenerate existing ones.",
+              )}
+              {general.previewCodec &&
+                !browserCanPlayCodec(general.previewCodec) && (
+                  <span className="mt-1 block text-amber-600 dark:text-amber-400">
+                    {msg(
+                      "config.general.video_codec_browser_unsupported",
+                      "This browser cannot play the selected codec, so videos generated with it will not play here.",
+                    )}
+                  </span>
+                )}
+            </>
+          }
+          value={general.previewCodec ?? GQL.GeneratedVideoCodec.H264}
+          options={Object.values(GQL.GeneratedVideoCodec).map((c) => {
+            const available = general.availableVideoCodecs?.includes(c) ?? true;
+            return {
+              value: c,
+              disabled: !available,
+              label: available
+                ? VIDEO_CODEC_LABELS[c]
+                : `${VIDEO_CODEC_LABELS[c]} (${msg("config.general.video_codec_unavailable", "not supported by ffmpeg")})`,
+            };
+          })}
+          onChange={(v) => save({ previewCodec: v as GQL.GeneratedVideoCodec })}
         />
         <SettingSwitch
           label={msg("config.general.include_audio_head", "Include audio")}

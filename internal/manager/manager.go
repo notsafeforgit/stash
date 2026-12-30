@@ -97,6 +97,10 @@ type Manager struct {
 	GroupService   GroupService
 
 	scanSubs *subscriptionManager
+
+	// fingerprintJobs holds the latest fingerprint submission job ID per stash-box endpoint
+	fingerprintJobs      map[string]string
+	fingerprintJobsMutex sync.Mutex
 }
 
 var instance *Manager

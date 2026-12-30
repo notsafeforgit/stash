@@ -516,7 +516,7 @@ func fakeTool(t *testing.T, name string) (string, string) {
 	dir := t.TempDir()
 	pids := filepath.Join(dir, "pids")
 	script := filepath.Join(dir, name)
-	body := "#!/bin/sh\nif [ \"$1\" = -version ]; then echo \"" + name + " version 7.1\"; exit 0; fi\necho $$ >> " + pids + "\nexec sleep 30\n"
+	body := "#!/bin/sh\nif [ \"$1\" = -version ]; then echo \"" + name + " version 7.1\"; exit 0; fi\nif [ \"$2\" = -encoders ]; then echo \" V..... libx264 H.264\"; exit 0; fi\necho $$ >> " + pids + "\nexec sleep 30\n"
 	require.NoError(t, os.WriteFile(script, []byte(body), 0o700))
 	return script, pids
 }

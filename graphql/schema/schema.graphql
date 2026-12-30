@@ -175,6 +175,9 @@ type Query {
   "List available scrapers"
   listScrapers(types: [ScrapeContentType!]!): [Scraper!]!
 
+  "List installed scrapers with overlapping URL patterns"
+  scraperURLConflicts: [ScraperURLConflict!]!
+
   "Scrape for a single scene"
   scrapeSingleScene(
     source: ScraperSourceInput!
@@ -262,6 +265,8 @@ type Query {
     locale: String = "en"
   ): Directory!
   validateStashBoxCredentials(input: StashBoxInput!): StashBoxValidationResult!
+  "Number of scenes with fingerprints queued for submission to stash-box instance"
+  pendingStashBoxFingerprintCount(stash_box_endpoint: String!): Int!
 
   # System status
   systemStatus: SystemStatus!
@@ -589,6 +594,13 @@ type Mutation {
   submitStashBoxFingerprints(
     input: StashBoxFingerprintSubmissionInput!
   ): Boolean!
+    @deprecated(
+      reason: "use queueStashBoxFingerprints and submitStashBoxPendingFingerprints"
+    )
+  "Queue the fingerprints of scenes for submission to stash-box instance. Scenes without a stash ID for the instance are ignored."
+  queueStashBoxFingerprints(input: StashBoxFingerprintSubmissionInput!): Boolean!
+  "Submit all fingerprints queued for submission to stash-box instance. Returns the job ID."
+  submitStashBoxPendingFingerprints(stash_box_endpoint: String!): ID!
 
   "Submit scene as draft to stash-box instance"
   submitStashBoxSceneDraft(input: StashBoxDraftSubmissionInput!): ID @libraryScope(kind: "scene")

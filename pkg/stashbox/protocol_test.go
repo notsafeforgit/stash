@@ -244,7 +244,7 @@ func TestProtocolFingerprintSubmissionUsesSelectedEndpoint(t *testing.T) {
 		})},
 		{Files: files, StashIDs: models.NewRelatedStashIDs([]models.StashID{{Endpoint: "https://other.invalid/graphql", StashID: "unrelated-scene"}})},
 	}
-	ok, err := client.SubmitFingerprints(context.Background(), scenes)
+	ok, err := client.SubmitFingerprintsIndividually(context.Background(), scenes)
 	require.NoError(t, err)
 	assert.True(t, ok)
 	require.Len(t, requests, 2)

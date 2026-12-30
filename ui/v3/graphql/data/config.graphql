@@ -29,9 +29,13 @@ fragment ConfigGeneralData on ConfigGeneralResult {
   previewExcludeStart
   previewExcludeEnd
   previewPreset
+  previewCodec
+  transcodeCodec
+  availableVideoCodecs
   transcodeHardwareAcceleration
   maxTranscodeSize
   maxStreamingTranscodeSize
+  transcodeSkipCodecs
   writeImageThumbnails
   createImageClipsFromVideos
   bulkUpdateHooks

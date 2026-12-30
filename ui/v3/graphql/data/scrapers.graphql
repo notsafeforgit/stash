@@ -312,3 +312,19 @@ fragment ScrapedStashBoxPerformerData on StashBoxPerformerQueryResult {
     ...ScrapedScenePerformerData
   }
 }
+
+fragment ScraperURLConflictSideData on ScraperURLConflictSide {
+  scraper_id
+  scraper_name
+  pattern
+  package {
+    package {
+      package_id
+      name
+      version
+      date
+      sourceURL
+    }
+    sibling_scraper_ids
+  }
+}

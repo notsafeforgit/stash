@@ -278,6 +278,12 @@ func (r *mutationResolver) ConfigureGeneral(ctx context.Context, input ConfigGen
 		if input.PreviewPreset != nil {
 			c.SetString(config.PreviewPreset, input.PreviewPreset.String())
 		}
+		if err := setVideoCodec(c, config.PreviewCodec, input.PreviewCodec, c.GetPreviewCodec(), manager.IsGeneratedVideoCodecSupported); err != nil {
+			return nil, err
+		}
+		if err := setVideoCodec(c, config.TranscodeCodec, input.TranscodeCodec, c.GetTranscodeCodec(), manager.IsGeneratedVideoCodecSupported); err != nil {
+			return nil, err
+		}
 		setConfigBool(c, config.UseCustomSpriteInterval, input.UseCustomSpriteInterval)
 		setConfigFloat(c, config.SpriteInterval, input.SpriteInterval)
 		setConfigInt(c, config.MinimumSprites, input.MinimumSprites)
@@ -382,6 +388,10 @@ func (r *mutationResolver) ConfigureGeneral(ctx context.Context, input ConfigGen
 
 		if input.PythonPath != nil {
 			setConfigString(c, config.PythonPath, input.PythonPath)
+		}
+
+		if input.TranscodeSkipCodecs != nil {
+			c.SetInterface(config.TranscodeSkipCodecs, input.TranscodeSkipCodecs)
 		}
 
 		if input.TranscodeInputArgs != nil {
@@ -681,4 +691,17 @@ func (r *mutationResolver) ConfigurePlugin(ctx context.Context, pluginID string,
 		return nil, err
 	}
 	return r.settings.config.GetPluginConfiguration(pluginID), nil
+}
+
+// setVideoCodec stores a generated video codec setting, rejecting one the configured ffmpeg can't encode.
+// It only validates on change, so a stored codec that ffmpeg later lost doesn't block every other save.
+func setVideoCodec(c *config.Config, key string, v *models.GeneratedVideoCodec, current models.GeneratedVideoCodec, supported func(models.GeneratedVideoCodec) bool) error {
+	if v == nil || *v == current {
+		return nil
+	}
+	if !supported(*v) {
+		return fmt.Errorf("%s %s is not supported by the configured ffmpeg", key, *v)
+	}
+	c.SetString(key, v.String())
+	return nil
 }

@@ -143,7 +143,7 @@ export function SettingSelect({
   confirm,
 }: RowProps & {
   value: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; disabled?: boolean }[];
   onChange: (v: string) => void;
   triggerClassName?: string;
   confirm?: React.ReactNode;
@@ -172,7 +172,7 @@ export function SettingSelect({
         <SelectContent>
           <SelectGroup>
             {options.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
+              <SelectItem key={o.value} value={o.value} disabled={o.disabled}>
                 {o.label}
               </SelectItem>
             ))}

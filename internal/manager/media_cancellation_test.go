@@ -39,7 +39,7 @@ func TestMediaCancellationStopsProcesses(t *testing.T) {
 			started := filepath.Join(dir, "started")
 			t.Setenv("STASH_TEST_MEDIA_STARTED", started)
 			binary := filepath.Join(dir, "media-process")
-			require.NoError(t, os.WriteFile(binary, []byte("#!/bin/sh\nif [ \"$1\" = \"-version\" ]; then echo 'ffmpeg version 7.1.0'; exit 0; fi\nprintf 'started\\n' >> \"$STASH_TEST_MEDIA_STARTED\"\nexec sleep 30\n"), 0700))
+			require.NoError(t, os.WriteFile(binary, []byte("#!/bin/sh\nif [ \"$1\" = \"-version\" ]; then echo 'ffmpeg version 7.1.0'; exit 0; fi\nif [ \"$2\" = \"-encoders\" ]; then echo ' V..... libx264 H.264'; exit 0; fi\nprintf 'started\\n' >> \"$STASH_TEST_MEDIA_STARTED\"\nexec sleep 30\n"), 0700))
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			g := &generate.Generator{Encoder: ffmpeg.NewEncoder(binary), FFMpegConfig: config.GetInstance(),

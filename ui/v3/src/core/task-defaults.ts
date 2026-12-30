@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { PreviewPreset } from "./generated-graphql";
+import { GeneratedVideoCodec, PreviewPreset } from "./generated-graphql";
 import type * as GQL from "./generated-graphql";
 
 type InputShape<T> = { [Key in keyof T]-?: z.ZodType<T[Key]> };
 
 const generatePreviewOptionsInputSchema = z.looseObject({
+  previewCodec: z.enum(GeneratedVideoCodec).nullish().catch(undefined),
   previewExcludeEnd: z.string().nullish().catch(undefined),
   previewExcludeStart: z.string().nullish().catch(undefined),
   previewPreset: z.enum(PreviewPreset).nullish().catch(undefined),
@@ -63,6 +64,7 @@ const generateMetadataInputSchema = z.looseObject({
   // A list scope belongs only to the action that explicitly selected it.
   sceneSelection: z.preprocess(() => undefined, z.undefined()),
   sprites: z.boolean().nullish().catch(undefined),
+  transcodeCodec: z.enum(GeneratedVideoCodec).nullish().catch(undefined),
   transcodes: z.boolean().nullish().catch(undefined),
 } satisfies InputShape<GQL.GenerateMetadataInput>);
 

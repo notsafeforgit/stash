@@ -840,6 +840,17 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
       defaultMessage: "Transcoding",
     },
     label: {
+      id: "config.general.transcode_codec_head",
+      defaultMessage: "Transcode codec",
+    },
+  },
+  {
+    to: "/settings/system",
+    section: {
+      id: "config.system.transcoding",
+      defaultMessage: "Transcoding",
+    },
+    label: {
       id: "config.general.maximum_transcode_size_head",
       defaultMessage: "Maximum transcode size",
     },
@@ -879,6 +890,22 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
       id: "config.general.ffmpeg.hardware_acceleration.desc",
       defaultMessage:
         "Use hardware acceleration when transcoding, if supported",
+    },
+  },
+  {
+    to: "/settings/system",
+    section: {
+      id: "config.system.transcoding",
+      defaultMessage: "Transcoding",
+    },
+    label: {
+      id: "config.general.transcode_skip_codecs_head",
+      defaultMessage: "Codecs that skip transcoding",
+    },
+    description: {
+      id: "config.general.transcode_skip_codecs_desc",
+      defaultMessage:
+        "List of video codecs that your devices can play natively. Generating transcodes is skipped for these codecs. Use the codec names reported by ffprobe, for example h264, hevc, vp9, av1. MKV files are always transcoded. Defaults to h264; setting a list replaces this default, so include h264 if you still want it skipped.",
     },
   },
   {
@@ -975,6 +1002,17 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
       id: "dialogs.scene_gen.preview_preset_desc",
       defaultMessage:
         "The preset regulates size, quality and encoding time of preview generation.",
+    },
+  },
+  {
+    to: "/settings/system",
+    section: {
+      id: "config.general.preview_generation",
+      defaultMessage: "Preview generation",
+    },
+    label: {
+      id: "config.general.preview_codec_head",
+      defaultMessage: "Preview codec",
     },
   },
   {

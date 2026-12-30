@@ -128,6 +128,7 @@ func TestV3ProbeAndFullHWCachesReuseResultsAcrossStreams(t *testing.T) {
 	ffmpegScript := filepath.Join(dir, "ffmpeg")
 	require.NoError(t, os.WriteFile(ffmpegScript, []byte("#!/bin/sh\n"+
 		"if [ \"$1\" = -version ]; then echo \"ffmpeg version 7.1\"; exit 0; fi\n"+
+		"if [ \"$2\" = -encoders ]; then echo \" V..... libx264 H.264\"; exit 0; fi\n"+
 		"echo 1 >> \""+ffmpegCountFile+"\"\n"+
 		"exit 0\n"), 0o700))
 

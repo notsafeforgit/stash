@@ -2,7 +2,12 @@ import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
 import { useApolloClient, useMutation, useQuery } from "@apollo/client/react";
-import { ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  RefreshCw,
+} from "lucide-react";
 import * as GQL from "src/core/generated-graphql";
 import {
   useConfigurationContext,
@@ -23,6 +28,12 @@ import {
 } from "src/components/settings/setting-row";
 import { StashBoxSettings } from "src/components/settings/stash-box-settings";
 import { PackageManager } from "src/components/settings/package-manager";
+import {
+  ConflictBadge,
+  findConflicts,
+  type ScraperURLConflict,
+} from "src/components/settings/scraper-url-conflicts";
+import { Badge } from "src/components/ui/badge";
 
 interface ScraperRow {
   id: string;
@@ -33,13 +44,31 @@ interface ScraperRow {
 
 function ScraperTable({
   entityLabel,
+  contentType,
   scrapers,
+  conflicts,
+  onResolved,
 }: {
   entityLabel: string;
+  contentType: GQL.ScrapeContentType;
   scrapers: ScraperRow[];
+  conflicts: ScraperURLConflict[] | undefined;
+  onResolved: () => void;
 }) {
   const intl = useIntl();
   const [open, setOpen] = useState(false);
+
+  const conflictCount = useMemo(
+    () =>
+      scrapers.reduce(
+        (sum, s) =>
+          sum +
+          s.urls.filter((u) => findConflicts(conflicts, contentType, s.id, u))
+            .length,
+        0,
+      ),
+    [conflicts, contentType, scrapers],
+  );
 
   function typeLabel(t: GQL.ScrapeType) {
     if (t === GQL.ScrapeType.Fragment) {
@@ -77,6 +106,15 @@ function ScraperTable({
           )}
         </span>
         <span className="text-muted-foreground">({scrapers.length})</span>
+        {conflictCount > 0 && (
+          <Badge
+            variant="outline"
+            className="ml-auto gap-1 border-amber-500/40 text-amber-600 dark:text-amber-400"
+          >
+            <AlertTriangle className="size-3" />
+            {conflictCount}
+          </Badge>
+        )}
       </Button>
       {open && (
         <div className="overflow-x-auto border-t">
@@ -113,15 +151,33 @@ function ScraperTable({
                   </td>
                   <td className="max-w-72 p-2">
                     <ul className="space-y-0.5">
-                      {s.urls.slice(0, 8).map((u) => (
-                        <li
-                          key={u}
-                          className="truncate text-xs"
-                          data-selectable-text
-                        >
-                          {u}
-                        </li>
-                      ))}
+                      {s.urls.slice(0, 8).map((u) => {
+                        const patternConflicts = findConflicts(
+                          conflicts,
+                          contentType,
+                          s.id,
+                          u,
+                        );
+                        return (
+                          <li
+                            key={u}
+                            className="flex items-center gap-1 text-xs"
+                          >
+                            <span
+                              className="min-w-0 truncate"
+                              data-selectable-text
+                            >
+                              {u}
+                            </span>
+                            {patternConflicts && (
+                              <ConflictBadge
+                                conflicts={patternConflicts}
+                                onResolved={onResolved}
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
                       {s.urls.length > 8 && (
                         <li className="text-xs text-muted-foreground">
                           +{s.urls.length - 8} more
@@ -150,6 +206,7 @@ function matchesFilter(filter: string, name: string, urls: string[]) {
 function ScrapersSection() {
   const intl = useIntl();
   const Toast = useToast();
+  const apolloClient = useApolloClient();
   const [filter, setFilter] = useState("");
   const [reloadScrapers] = useMutation(GQL.ReloadScrapersDocument);
 
@@ -168,8 +225,24 @@ function ScrapersSection() {
   const { data: groupData, loading: l5 } = useQuery(
     GQL.ListGroupScrapersDocument,
   );
+  const { data: conflictsData } = useQuery(GQL.ScraperUrlConflictsDocument);
 
   const loading = l1 || l2 || l3 || l4 || l5;
+
+  function refetchAllScrapers() {
+    void apolloClient.refetchQueries({
+      include: [
+        GQL.ListSceneScrapersDocument,
+        GQL.ListGalleryScrapersDocument,
+        GQL.ListImageScrapersDocument,
+        GQL.ListPerformerScrapersDocument,
+        GQL.ListGroupScrapersDocument,
+        GQL.ScraperUrlConflictsDocument,
+        GQL.InstalledScraperPackagesDocument,
+        GQL.InstalledScraperPackagesStatusDocument,
+      ],
+    });
+  }
 
   const tables = useMemo(() => {
     const f = filter.toLowerCase();
@@ -200,6 +273,7 @@ function ScrapersSection() {
     return [
       {
         entity: intl.formatMessage({ id: "scene", defaultMessage: "Scene" }),
+        contentType: GQL.ScrapeContentType.Scene,
         rows: rows(sceneData?.listScrapers, (s) => ({
           id: s.id,
           name: s.name,
@@ -211,6 +285,7 @@ function ScrapersSection() {
           id: "gallery",
           defaultMessage: "Gallery",
         }),
+        contentType: GQL.ScrapeContentType.Gallery,
         rows: rows(galleryData?.listScrapers, (s) => ({
           id: s.id,
           name: s.name,
@@ -219,6 +294,7 @@ function ScrapersSection() {
       },
       {
         entity: intl.formatMessage({ id: "image", defaultMessage: "Image" }),
+        contentType: GQL.ScrapeContentType.Image,
         rows: rows(imageData?.listScrapers, (s) => ({
           id: s.id,
           name: s.name,
@@ -230,6 +306,7 @@ function ScrapersSection() {
           id: "performer",
           defaultMessage: "Performer",
         }),
+        contentType: GQL.ScrapeContentType.Performer,
         rows: rows(performerData?.listScrapers, (s) => ({
           id: s.id,
           name: s.name,
@@ -238,6 +315,7 @@ function ScrapersSection() {
       },
       {
         entity: intl.formatMessage({ id: "group", defaultMessage: "Group" }),
+        contentType: GQL.ScrapeContentType.Group,
         rows: rows(groupData?.listScrapers, (s) => ({
           id: s.id,
           name: s.name,
@@ -258,6 +336,7 @@ function ScrapersSection() {
   async function onReloadScrapers() {
     try {
       await reloadScrapers();
+      refetchAllScrapers();
       Toast.success(
         intl.formatMessage({
           id: "toast.reloaded_scrapers",
@@ -298,7 +377,10 @@ function ScrapersSection() {
             <ScraperTable
               key={t.entity}
               entityLabel={t.entity}
+              contentType={t.contentType}
               scrapers={t.rows}
+              conflicts={conflictsData?.scraperURLConflicts}
+              onResolved={refetchAllScrapers}
             />
           ))}
         </div>
@@ -404,6 +486,7 @@ function SettingsMetadataProvidersPage() {
                 GQL.ListImageScrapersDocument,
                 GQL.ListPerformerScrapersDocument,
                 GQL.ListGroupScrapersDocument,
+                GQL.ScraperUrlConflictsDocument,
               ],
             })
           }

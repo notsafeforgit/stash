@@ -214,7 +214,7 @@ function SettingsLogsPage() {
             }}
           >
             <ArrowDownToLine />
-            {jumpToBottomLabel}
+            <span>{jumpToBottomLabel}</span>
           </Button>
         )}
       </div>

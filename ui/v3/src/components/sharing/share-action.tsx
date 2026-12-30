@@ -93,7 +93,7 @@ export function ShareSelectionButton({
       onClick={onShare}
     >
       <Share2 />
-      {!compact && msg("sharing.share", "Share…")}
+      {!compact && <span>{msg("sharing.share", "Share…")}</span>}
     </Button>
   );
 }

@@ -1181,7 +1181,7 @@ test("TV settings show the rail editor directly and save reordered actions witho
   await page.keyboard.press("Space");
   await expect(drag).not.toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Information", exact: true }).click();
-  const icon = page.getByRole("combobox", { name: "Icon", exact: true });
+  const icon = page.getByRole("combobox", { name: "Action icon", exact: true });
   await expect(icon).toContainText("Default");
   await icon.click();
   await page.getByRole("option", { name: "Heart", exact: true }).click();

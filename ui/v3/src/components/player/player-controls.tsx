@@ -1405,16 +1405,18 @@ export function PlayerControls({
               defaultMessage: "Open scene viewer",
             })}
             className={cn(
-              "absolute top-2 right-2 z-20 h-11 rounded-full bg-black/50 px-3 text-white/80 shadow-sm hover:bg-black/70 hover:text-white",
+              "absolute top-2 right-2 z-20 h-11 w-auto rounded-full bg-black/50 px-3 text-white/80 shadow-sm hover:bg-black/70 hover:text-white",
               controlsFadeClass(controlsHidden),
               controlsHidden && "pointer-events-none",
             )}
           >
             <Scan />
-            {intl.formatMessage({
-              id: "scene_viewer",
-              defaultMessage: "Scene viewer",
-            })}
+            <span>
+              {intl.formatMessage({
+                id: "scene_viewer",
+                defaultMessage: "Scene viewer",
+              })}
+            </span>
           </Button>
         )}
 

@@ -10,14 +10,13 @@
      svg/icon to a 32px square. CSS :only-child ignores text nodes, so a
      labeled button with an icon + plain text + aria-label (e.g. "Scene viewer")
      shrinks to 32px and overflows. Stash declares icon-only buttons with
-     size="icon*" (data-size^="icon"); :where() keeps specificity 0 so size
-     rules below and utilities win, while @layer components still beats
+     size="icon*" (data-size^="icon"). Keep :has() outside :where() for Safari
+     compatibility; specificity (0,2,0) matches size rules below (which win by
+     source order), utilities win by layer, and @layer components beats
      web.css's @layer components.ui-sdk. */
-  :where(
-    [data-slot="button"]:not([data-size^="icon"])[aria-label]:has(
-      > svg:only-child,
-      > [data-slot$="-icon"]:only-child
-    )
+  :where([data-slot="button"]:not([data-size^="icon"])[aria-label]):has(
+    > svg:only-child,
+    > [data-slot$="-icon"]:only-child
   ) {
     width: auto;
     padding-inline: calc(var(--ui-spacing) * 3);

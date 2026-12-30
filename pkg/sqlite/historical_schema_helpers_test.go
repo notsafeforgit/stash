@@ -572,6 +572,7 @@ func removeInteractiveFieldsSchema(t *testing.T, raw *sql.DB) {
 // Rewind it by recreating them empty from a pristine 1000146 schema.
 func removeIdentityLookupRetirementSchema(t *testing.T, raw *sql.DB) {
 	t.Helper()
+	removeSceneStashIDFingerprintsPendingSchema(t, raw)
 	var present bool
 	require.NoError(t, raw.QueryRow("SELECT EXISTS(SELECT 1 FROM native_migration_history WHERE version=1000147)").Scan(&present))
 	if !present {
@@ -590,5 +591,19 @@ func removeIdentityLookupRetirementSchema(t *testing.T, raw *sql.DB) {
 		}
 	}
 	_, err := raw.Exec("DELETE FROM native_migration_history WHERE version=1000147")
+	require.NoError(t, err)
+}
+
+// Schema 1000148 adds scene_stash_ids.fingerprints_pending and its partial index.
+func removeSceneStashIDFingerprintsPendingSchema(t *testing.T, raw *sql.DB) {
+	t.Helper()
+	var present bool
+	require.NoError(t, raw.QueryRow("SELECT EXISTS(SELECT 1 FROM native_migration_history WHERE version=1000148)").Scan(&present))
+	if !present {
+		return
+	}
+	_, err := raw.Exec(`DROP INDEX IF EXISTS scene_stash_ids_fingerprints_pending_index;
+ALTER TABLE scene_stash_ids DROP COLUMN fingerprints_pending;
+DELETE FROM native_migration_history WHERE version=1000148`)
 	require.NoError(t, err)
 }

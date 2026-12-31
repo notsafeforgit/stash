@@ -18,6 +18,9 @@ async function setup(page: Page) {
     requests: 0,
     writes: [] as string[],
   };
+  await page.route("**/api/v3/ingest-admin/source-pacing", (route) =>
+    route.fulfill({ json: [] }),
+  );
   await page.route("**/api/v3/archive/**", async (route) => {
     const req = route.request();
     if (req.method() !== "GET") remote.writes.push(req.method());

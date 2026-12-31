@@ -261,25 +261,34 @@ export function createScrubStream(
       // Keep the session warm between consecutive drags; native HLS cannot
       // call stopLoad(), so use a shorter idle window before releasing it.
       idleTimer = setTimeout(release, native ? 15_000 : 30_000);
-    } else if (ready && isTimeBuffered(time, readTimeRanges(video.buffered))) {
-      clearTimeout(seekTimer);
-      seekTimer = undefined;
-      seek();
-      showFrame();
-    } else if (immediate) {
-      clearTimeout(seekTimer);
-      seekTimer = undefined;
-      start();
-    } else if (seekTimer === undefined) {
-      // Cold starts keep the 120 ms quick-gesture guard so accidental drags
-      // never spawn a transcode. Warm sessions fire immediately on the leading
-      // edge after 120 ms of quiet, coalescing rapid updates onto one timer.
-      const elapsed = performance.now() - lastStartAt;
-      if (owner !== null && elapsed >= 120) {
+    } else {
+      const buffered = ready ? readTimeRanges(video.buffered) : [];
+      if (ready && isTimeBuffered(time, buffered)) {
+        clearTimeout(seekTimer);
+        seekTimer = undefined;
+        // A leading-edge drag step across an unbuffered gap can leave a slow
+        // unbuffered seek in flight when the pointer lands back in a buffered
+        // range. Stop the stale load and supersede that seek immediately.
+        const pendingTarget = lastSeekTarget ?? video.currentTime;
+        const supersede = !isTimeBuffered(pendingTarget, buffered);
+        if (supersede) engine?.stopLoad();
+        seek(supersede);
+        showFrame();
+      } else if (immediate) {
+        clearTimeout(seekTimer);
+        seekTimer = undefined;
         start();
-      } else {
-        const delay = owner !== null ? Math.max(1, 120 - elapsed) : 120;
-        seekTimer = setTimeout(start, delay);
+      } else if (seekTimer === undefined) {
+        // Cold starts keep the 120 ms quick-gesture guard so accidental drags
+        // never spawn a transcode. Warm sessions fire immediately on the leading
+        // edge after 120 ms of quiet, coalescing rapid updates onto one timer.
+        const elapsed = performance.now() - lastStartAt;
+        if (owner !== null && elapsed >= 120) {
+          start();
+        } else {
+          const delay = owner !== null ? Math.max(1, 120 - elapsed) : 120;
+          seekTimer = setTimeout(start, delay);
+        }
       }
     }
   };

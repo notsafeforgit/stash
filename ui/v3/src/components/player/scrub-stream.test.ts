@@ -373,3 +373,52 @@ it("re-seeks when fine-grained scrubbing advances less than 50 ms during a pendi
   f.video.dispatchEvent(new Event("seeked"));
   expect(f.frames).toHaveBeenLastCalledWith(true, 40.13);
 });
+
+it("supersedes an in-flight unbuffered leading-edge seek when landing back in a buffered range", () => {
+  const f = fixture();
+  f.preview(9, true);
+  let seeking = false;
+  let current = 3;
+  const seeks: number[] = [];
+  const ranges: [number, number][] = [
+    [2, 4],
+    [8, 10],
+  ];
+  Object.defineProperties(f.video, {
+    readyState: { get: () => 4 },
+    seeking: { get: () => seeking },
+    buffered: {
+      get: () => ({
+        length: ranges.length,
+        start: (index: number) => ranges[index]![0],
+        end: (index: number) => ranges[index]![1],
+      }),
+    },
+    currentTime: {
+      get: () => current,
+      set: (value: number) => {
+        current = value;
+        seeking = true;
+        seeks.push(value);
+      },
+    },
+  });
+  f.video.dispatchEvent(new Event("loadedmetadata"));
+
+  // Quiet period expires, then pointer sweeps across an unbuffered gap (4.8 -> 6.6)
+  // before landing on a previously buffered target (8.4) while the 4.8 seek is pending.
+  vi.advanceTimersByTime(150);
+  f.preview(4.8);
+  expect(instances[0]!.startLoad).toHaveBeenLastCalledWith(4.8);
+  expect(seeks).toEqual([4.8]);
+  expect(seeking).toBe(true);
+
+  f.preview(6.6);
+  f.preview(8.4);
+  expect(instances[0]!.stopLoad).toHaveBeenCalled();
+  expect(seeks).toEqual([4.8, 8.4]);
+
+  seeking = false;
+  f.video.dispatchEvent(new Event("seeked"));
+  expect(f.frames).toHaveBeenLastCalledWith(true, 8.4);
+});

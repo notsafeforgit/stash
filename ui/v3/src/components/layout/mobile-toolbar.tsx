@@ -4,7 +4,7 @@ import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useMobileNavigation } from "./mobile-navigation";
-import { useReviewAttention } from "@/hooks/use-review-attention";
+import { useReviewAttentionSummary } from "@/hooks/use-review-attention";
 import { ReviewAttentionDot, reviewAttentionLabel } from "./review-attention";
 
 /** Every mobile toolbar keeps navigation first, including search and selection. */
@@ -16,7 +16,8 @@ export function MobileToolbarRow({
 }: ComponentProps<"div"> & { onNavigate?: () => void }) {
   const intl = useIntl();
   const openNavigation = useMobileNavigation();
-  const reviews = useReviewAttention();
+  const reviewSummary = useReviewAttentionSummary();
+  const reviews = reviewSummary.total;
   const label = intl.formatMessage({
     id: "accessibility.open_navigation_menu",
     defaultMessage: "Open navigation menu",
@@ -39,7 +40,9 @@ export function MobileToolbarRow({
           openNavigation();
         }}
         aria-label={
-          reviews ? `${label}, ${reviewAttentionLabel(intl, reviews)}` : label
+          reviews
+            ? `${label}, ${reviewAttentionLabel(intl, reviewSummary)}`
+            : label
         }
       >
         <Menu />

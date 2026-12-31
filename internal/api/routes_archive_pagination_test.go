@@ -15,7 +15,7 @@ func TestArchivePaginationHTTP(t *testing.T) {
 		query  string
 		status int
 	}{
-		{"resource=media-roots", 200}, {"resource=review-sources", 200}, {"resource=review-metadata", 400},
+		{"resource=media-roots", 200}, {"resource=review-sources", 200}, {"resource=review-runs", 200}, {"resource=review-metadata", 400},
 		{"resource=posts&url=https%3A%2F%2Fexample.com%2Fpost", 200},
 		{"resource=posts&cursor=invalid", 400}, {"resource=jobs&cursor=-1", 400},
 		{"resource=collections&q=one&q=two", 400}, {"resource=secrets", 400},

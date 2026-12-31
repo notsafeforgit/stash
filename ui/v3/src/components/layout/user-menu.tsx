@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
+import { useReviewAttentionSummary } from "@/hooks/use-review-attention";
 import { useNavItems } from "./nav-items";
 import {
   ReviewAttentionBadge,
@@ -21,6 +22,7 @@ import {
 export function UserMenu() {
   const intl = useIntl();
   const utilityItems = useNavItems({ placement: "utility" });
+  const reviewSummary = useReviewAttentionSummary();
   const reviews = utilityItems.reduce((n, item) => n + (item.badge ?? 0), 0);
   return (
     <DropdownMenu>
@@ -32,7 +34,7 @@ export function UserMenu() {
             className="relative"
             aria-label={
               reviews
-                ? `More options, ${reviewAttentionLabel(intl, reviews)}`
+                ? `More options, ${reviewAttentionLabel(intl, reviewSummary.total === reviews ? reviewSummary : reviews)}`
                 : "More options"
             }
           />

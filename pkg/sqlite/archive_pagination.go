@@ -133,6 +133,8 @@ func (s *ArchivePaginationStore) PageInfo(ctx context.Context, f models.ArchiveP
 		column = "post_uuid"
 	case "review-sources":
 		query, args = "SELECT b.uuid AS uuid"+linkedRedgifsPendingHolds, linkedRedgifsHoldArgs()
+	case "review-runs":
+		query = "SELECT r.uuid AS uuid FROM source_runs r" + archiveReviewDeferredRunsWhere
 	default:
 		return nil, models.ErrArchivePageInvalid
 	}

@@ -3,14 +3,14 @@
     "kind": "accounts",
     "items": [
       {
-        "uuid": "eefe2c2a-571d-4164-82fc-dc90452625d5",
+        "uuid": "9e1eb476-97f2-45db-861b-a54eb4d850e7",
         "reasons": ["account_owner_undecided"],
         "account": {
-          "uuid": "eefe2c2a-571d-4164-82fc-dc90452625d5",
+          "uuid": "9e1eb476-97f2-45db-861b-a54eb4d850e7",
           "namespace": "native:reddit",
           "label": "Review account",
           "revision": 1,
-          "canonical_uuid": "eefe2c2a-571d-4164-82fc-dc90452625d5",
+          "canonical_uuid": "9e1eb476-97f2-45db-861b-a54eb4d850e7",
           "identifiers": [],
           "more_identifiers": false,
           "tracked": true
@@ -23,14 +23,14 @@
     "kind": "media",
     "items": [
       {
-        "uuid": "150ea9b8-6d2c-42b5-99b8-a2436ebee091",
+        "uuid": "95c67ea8-69da-4bab-b203-092fa0950bcc",
         "reasons": ["media_unselected"],
         "post": {
-          "requested_uuid": "150ea9b8-6d2c-42b5-99b8-a2436ebee091",
-          "uuid": "150ea9b8-6d2c-42b5-99b8-a2436ebee091",
+          "requested_uuid": "95c67ea8-69da-4bab-b203-092fa0950bcc",
+          "uuid": "95c67ea8-69da-4bab-b203-092fa0950bcc",
           "state": "active",
           "revision": 3,
-          "created_at": "2026-11-20T06:40:13Z",
+          "created_at": "2026-12-31T21:40:55Z",
           "identifiers": [
             {
               "namespace": "native:reddit",
@@ -41,18 +41,48 @@
           "urls": [],
           "more_urls": false,
           "latest_capture": {
-            "uuid": "a4ab1e1f-d817-4bdf-a09b-e44f15c5ed38",
-            "post_uuid": "150ea9b8-6d2c-42b5-99b8-a2436ebee091",
-            "revision_uuid": "956f3205-92f6-4133-8caa-3684d922f3e9",
+            "uuid": "a9390148-b5f7-4dab-a07a-e79a1015d3db",
+            "post_uuid": "95c67ea8-69da-4bab-b203-092fa0950bcc",
+            "revision_uuid": "8c837e02-a772-4380-9c36-83a0b139b689",
             "origin": "gallery-dl",
             "platform": "reddit",
-            "captured_at": "2026-11-20T06:40:13.215552869Z",
+            "captured_at": "2026-12-31T21:40:55.716366719Z",
             "recorded_at": null,
             "title": "Retained post",
             "title_truncated": false,
             "published_at": null,
             "date_basis": null
           }
+        }
+      }
+    ],
+    "checked": 1
+  },
+  "runs": {
+    "kind": "runs",
+    "items": [
+      {
+        "uuid": "7f8bb775-1d56-4d14-a612-6e7071ff5ee9",
+        "reasons": ["source_run_deferred"],
+        "run": {
+          "sequence": 1,
+          "uuid": "7f8bb775-1d56-4d14-a612-6e7071ff5ee9",
+          "collection_uuid": "7b8f9c2a-3d4e-4f5a-8b6c-1d2e3f4a5b6c",
+          "collection_revision": 1,
+          "collection_label": "Reddit / deferred_example",
+          "target_url": "https://www.reddit.com/user/deferred_example/",
+          "operation": "enrich",
+          "state": "deferred",
+          "revision": 3,
+          "attempt_count": 1,
+          "failures": 1,
+          "pending_windows": 1,
+          "completed_windows": 0,
+          "available_at": "2026-12-31T21:45:56.717Z",
+          "lease_until": null,
+          "error_code": "source_rejected",
+          "created_at": "2026-12-31T21:40:55.717Z",
+          "updated_at": "2026-12-31T21:40:56.717Z"
         }
       }
     ],
@@ -75,13 +105,15 @@
           "root_uuid": null,
           "path_prefix": "",
           "revision": 1,
-          "created_at": "2026-11-20T06:40:13Z"
+          "created_at": "2026-12-31T21:40:55Z"
         }
       }
     ],
     "checked": 1
   },
   "summary": {
-    "sources": 1
+    "sources": 1,
+    "runs": 1,
+    "pauses": 0
   }
 }

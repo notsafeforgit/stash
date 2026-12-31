@@ -2,31 +2,53 @@ import { useEffect, useSyncExternalStore } from "react";
 import {
   createReviewQueueAPI,
   type ReviewQueueAPI,
+  type ReviewSummary,
 } from "@/core/native-archive/review-queue-api";
 import { useSourceTracking } from "@/hooks/use-source-tracking";
 
 // The app shell owns one poller (useReviewAttentionPolling) and every badge
-// reads its count. Isolated component views render badges without polling.
+// reads its counts. Isolated component views render badges without polling.
 // The summary is a cheap count of new decisions; failures keep the last known
 // count rather than hiding a badge.
 const pollInterval = 5 * 60_000;
 const focusThrottle = 30_000;
 
+export interface ReviewAttentionSummary extends ReviewSummary {
+  total: number;
+}
+
+const emptySummary: ReviewAttentionSummary = {
+  sources: 0,
+  runs: 0,
+  pauses: 0,
+  total: 0,
+};
+
 let api: ReviewQueueAPI | undefined;
-let sources = 0;
+let currentSummary: ReviewAttentionSummary = emptySummary;
 let users = 0;
 let lastRequest = 0;
 let controller: AbortController | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
 const listeners = new Set<() => void>();
 
-function publish(value: number) {
-  if (value === sources) return;
-  sources = value;
+function publish(next: ReviewSummary) {
+  if (
+    next.sources === currentSummary.sources &&
+    next.runs === currentSummary.runs &&
+    next.pauses === currentSummary.pauses
+  )
+    return;
+  currentSummary = {
+    sources: next.sources,
+    runs: next.runs,
+    pauses: next.pauses,
+    total: next.sources + next.runs + next.pauses,
+  };
   for (const listener of listeners) listener();
 }
 
-/** Re-reads the count now, e.g. after enabling or dismissing a held source. */
+/** Re-reads the counts now, e.g. after resolving a held source, run, or pause. */
 export function refreshReviewAttention() {
   if (users === 0) return;
   controller?.abort();
@@ -36,7 +58,7 @@ export function refreshReviewAttention() {
   api ??= createReviewQueueAPI();
   api.summary(current.signal).then(
     (summary) => {
-      if (controller === current) publish(summary.sources);
+      if (controller === current) publish(summary);
     },
     () => {},
   );
@@ -89,13 +111,18 @@ export function useReviewAttentionPolling() {
   }, [enabled]);
 }
 
-/** Held sources awaiting a decision; zero while source tracking is off. */
-export function useReviewAttention() {
+/** Per-category review counts awaiting a decision; zeroes while source tracking is off. */
+export function useReviewAttentionSummary(): ReviewAttentionSummary {
   const enabled = useSourceTracking();
-  const count = useSyncExternalStore(
+  const summary = useSyncExternalStore(
     subscribe,
-    () => sources,
-    () => 0,
+    () => currentSummary,
+    () => emptySummary,
   );
-  return enabled ? count : 0;
+  return enabled ? summary : emptySummary;
+}
+
+/** Total items awaiting a decision; zero while source tracking is off. */
+export function useReviewAttention(): number {
+  return useReviewAttentionSummary().total;
 }

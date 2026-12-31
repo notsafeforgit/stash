@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stashapp/stash/pkg/models"
@@ -147,4 +149,58 @@ func TestArchiveReviewQueueRejectsInvalidPagesAndCanceledReads(t *testing.T) {
 		return err
 	})
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestArchiveReviewQueueRunsAndSummaryIncludesDeferredAndPauses(t *testing.T) {
+	db, repo := archiveTestDatabase(t)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	var run *models.SourceRun
+	require.NoError(t, repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		producer, err := repo.Ingest.CreateProducer(ctx, "Review fixture")
+		if err != nil {
+			return err
+		}
+		collection, err := repo.SourceCollection.Put(ctx, models.SourceCollectionInput{Origin: "review", SourceCollectionDefinition: models.SourceCollectionDefinition{
+			Label: "Deferred Reddit source", Kind: "account", Namespace: "native:reddit", State: "active", TargetURL: "https://www.reddit.com/user/deferred_example/submitted/"}})
+		if err != nil {
+			return err
+		}
+		submitted, err := repo.SourceRun.Submit(ctx, producer.UUID, models.SourceRunRequest{RequestUUID: uuid.NewString(), CollectionUUID: collection.UUID,
+			CollectionRevision: collection.Revision, Operation: "enrich", PolicySHA256: strings.Repeat("b", 64), Window: models.SourceWindow{Until: now}}, now, 100)
+		if err != nil {
+			return err
+		}
+		owner := uuid.NewString()
+		claimed, err := repo.SourceRun.Claim(ctx, submitted.UUID, producer.UUID, owner, submitted.PolicySHA256, now, time.Minute)
+		if err != nil {
+			return err
+		}
+		run, err = repo.SourceRun.Finish(ctx, claimed.Lease(),
+			models.SourceRunOutcome{State: "deferred", ErrorCode: "source_rejected"}, now.Add(time.Second))
+		return err
+	}))
+	page := archiveQueue(t, repo, "runs", "", 25)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, run.UUID, page.Items[0].UUID)
+	require.Equal(t, []string{"source_run_deferred"}, page.Items[0].Reasons)
+	require.NotNil(t, page.Items[0].Run)
+	require.Equal(t, "deferred", page.Items[0].Run.State)
+	require.Equal(t, "source_rejected", page.Items[0].Run.ErrorCode)
+	info := archivePageInfo(t, repo, models.ArchivePageFilter{Resource: "review-runs"})
+	require.EqualValues(t, 1, info.Total)
+	require.Zero(t, info.Offset)
+	attachmentSQL(t, db, "INSERT OR REPLACE INTO source_pacing(scope,available_at_ms,reason) VALUES('service:twitter',?,'challenge'),('service:reddit',?,'rate_limited')",
+		now.Add(time.Hour).UnixMilli(), now.Add(time.Hour).UnixMilli())
+	var summary *models.ArchiveReviewSummary
+	require.NoError(t, repo.WithReadTxn(t.Context(), func(ctx context.Context) error {
+		var err error
+		summary, err = repo.ArchiveReview.Summary(ctx)
+		return err
+	}))
+	require.Equal(t, &models.ArchiveReviewSummary{Sources: 0, Runs: 1, Pauses: 1}, summary)
+	require.NoError(t, repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		_, err := repo.SourceRun.Review(ctx, run.UUID, run.Revision, "retry", now.Add(2*time.Second))
+		return err
+	}))
+	require.Empty(t, archiveQueue(t, repo, "runs", "", 25).Items)
 }

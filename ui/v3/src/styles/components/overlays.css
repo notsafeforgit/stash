@@ -2,7 +2,7 @@
    look. These rules add motion, the side sheet and drawer backdrop
    appearances, and the grip, which web.css doesn't draw. */
 @layer components {
-  [data-slot="dialog-backdrop"] {
+  :is([data-slot="dialog-backdrop"], [data-slot="alert-dialog-backdrop"]) {
     transition: opacity 150ms ease-out;
 
     &:is([data-starting-style], [data-ending-style]) {
@@ -11,7 +11,10 @@
   }
 
   /* Call sites size dialogs with max-width utilities, as they did with shadcn. */
-  [data-slot="dialog-content"]:not([data-side]) {
+  :is(
+    [data-slot="dialog-content"]:not([data-side]),
+    [data-slot="alert-dialog-content"]
+  ) {
     width: calc(100% - 2rem);
     max-width: 28rem;
     transition:

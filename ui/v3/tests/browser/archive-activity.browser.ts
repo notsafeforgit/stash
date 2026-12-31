@@ -24,6 +24,9 @@ async function archive(page: Page, many = false) {
     malformed: false,
     traversal: false,
   };
+  await page.route("**/api/v3/ingest-admin/source-pacing", (route) =>
+    route.fulfill({ json: [] }),
+  );
   await page.route("**/api/v3/archive/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());

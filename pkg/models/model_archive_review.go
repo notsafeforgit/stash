@@ -20,6 +20,8 @@ type ArchiveReviewItem struct {
 	Post    *SourcePostSummary  `json:"post,omitempty"`
 	// Collection is a source awaiting the owner's decision.
 	Collection *SourceCollection `json:"collection,omitempty"`
+	// Run is a deferred scrape run awaiting a retry or cancel decision.
+	Run *SourceRunActivity `json:"run,omitempty"`
 }
 
 // Next advances through unresolved identities. Settled candidates are filtered
@@ -32,9 +34,11 @@ type ArchiveReviewPage struct {
 }
 
 // ArchiveReviewSummary counts new decisions cheaply enough for navigation.
-// Sources stops counting at ArchiveReviewSummaryLimit.
+// Each counter stops counting at ArchiveReviewSummaryLimit.
 type ArchiveReviewSummary struct {
 	Sources int `json:"sources"`
+	Runs    int `json:"runs"`
+	Pauses  int `json:"pauses"`
 }
 
 const ArchiveReviewSummaryLimit = 100

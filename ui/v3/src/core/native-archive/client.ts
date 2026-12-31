@@ -12,8 +12,8 @@ export class NativeArchiveError extends Error {
   }
 }
 
-export function nativeArchiveEndpoint(base = applicationBaseURL()): string {
-  const endpoint = joinPlatformURL(base, "api/v3/archive/");
+function validatedEndpoint(base: string | URL, subpath: string): string {
+  const endpoint = joinPlatformURL(base, subpath);
   if (
     !/^https?:$/.test(endpoint.protocol) ||
     endpoint.username ||
@@ -23,6 +23,18 @@ export function nativeArchiveEndpoint(base = applicationBaseURL()): string {
   endpoint.search = "";
   endpoint.hash = "";
   return endpoint.href;
+}
+
+export function nativeArchiveEndpoint(
+  base: string | URL = applicationBaseURL(),
+): string {
+  return validatedEndpoint(base, "api/v3/archive/");
+}
+
+export function ingestAdminEndpoint(
+  base: string | URL = applicationBaseURL(),
+): string {
+  return validatedEndpoint(base, "api/v3/ingest-admin/");
 }
 
 /** Application sessions and public mounts are shared by native review clients.

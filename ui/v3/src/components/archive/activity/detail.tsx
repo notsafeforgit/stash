@@ -28,6 +28,10 @@ import {
 } from "./shared";
 import { ActivitySubjectLink } from "./subjects";
 import { AttemptHistory } from "./attempts";
+import {
+  SourceRunActions,
+  useRunErrorExplanation,
+} from "../source-run-actions";
 
 function RunWindows({ detail }: { detail: RunActivityDetail }) {
   const msg = useMsg();
@@ -138,6 +142,9 @@ export function ActivityDetail({
   }, [running, read.busy, read.error, refresh]);
   const job = current && "subjects" in current ? current : undefined;
   const run = current && "pending" in current ? current : undefined;
+  const runErrorExplanation = useRunErrorExplanation(
+    run ? run.summary.error_code : "",
+  );
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
@@ -191,10 +198,17 @@ export function ActivityDetail({
                 <AlertTitle>
                   {msg("archive_activity.last_error", "Last reported error")}
                 </AlertTitle>
-                <AlertDescription>
+                <AlertDescription className="flex flex-col gap-1">
+                  {runErrorExplanation && <p>{runErrorExplanation}</p>}
                   <code className="wrap-anywhere">{summary.error_code}</code>
                 </AlertDescription>
               </Alert>
+            )}
+            {run && (
+              <SourceRunActions
+                run={run.summary}
+                onResolved={() => setRefresh((n) => n + 1)}
+              />
             )}
             {job && (
               <>

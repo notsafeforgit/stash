@@ -18,7 +18,8 @@ export type ArchivePageQuery = {
     | "shares"
     | "review-accounts"
     | "review-media"
-    | "review-sources";
+    | "review-sources"
+    | "review-runs";
   subject?: string;
   cursor?: string | number;
   q?: string;

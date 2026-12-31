@@ -1,6 +1,10 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
-import { heldSource, reviewQueuePage } from "../fixtures/review-queue";
+import {
+  deferredRun,
+  heldSource,
+  reviewQueuePage,
+} from "../fixtures/review-queue";
 import type { ReviewQueueKind } from "../../src/core/native-archive/review-queue-api";
 
 test.use({
@@ -16,6 +20,14 @@ async function archive(page: Page) {
     empty: false,
     delayAccounts: false,
     held: 0,
+    runs: 0,
+    pauses: 0,
+    pacing: [] as Array<{
+      scope: string;
+      reason: string;
+      paused: boolean;
+      available_at?: string;
+    }>,
   };
   let release: (() => void) | undefined;
   const accountDelay = new Promise<void>((resolve) => {
@@ -34,7 +46,16 @@ async function archive(page: Page) {
     });
   });
   await page.route("**/api/v3/archive/review-summary", (route) =>
-    route.fulfill({ json: { sources: control.held } }),
+    route.fulfill({
+      json: {
+        sources: control.held,
+        runs: control.runs,
+        pauses: control.pauses,
+      },
+    }),
+  );
+  await page.route("**/api/v3/ingest-admin/source-pacing", (route) =>
+    route.fulfill({ json: control.pacing }),
   );
   await page.route("**/api/v3/archive/review-queue/**", async (route) => {
     const request = route.request(),
@@ -335,4 +356,102 @@ test("late account results cannot replace the selected sources queue", async ({
     page.getByRole("link", { name: "Review account owner" }),
   ).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Manage source" })).toBeVisible();
+});
+
+test("reviews deferred runs and resumes paused sites from the review queue", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const fixture = await archive(page);
+  const run = deferredRun();
+  fixture.control.runs = 1;
+  fixture.control.pauses = 1;
+  fixture.control.pacing = [
+    {
+      scope: "service:twitter",
+      reason: "challenge",
+      paused: true,
+      available_at: "2027-01-01T12:00:00Z",
+    },
+  ];
+  const adminWrites: { path: string; body: unknown }[] = [];
+  await page.route(
+    `**/api/v3/ingest-admin/runs/${run.uuid}/review`,
+    async (route) => {
+      const body = route.request().postDataJSON();
+      adminWrites.push({
+        path: new URL(route.request().url()).pathname,
+        body,
+      });
+      fixture.control.runs = 0;
+      await route.fulfill({
+        json: {
+          uuid: run.uuid,
+          state: body.action === "cancel" ? "cancelled" : "queued",
+          revision: run.revision + 1,
+          error_code: "",
+          available_at: "2026-12-31T12:00:00Z",
+          updated_at: "2026-12-31T12:00:00Z",
+        },
+      });
+    },
+  );
+  await page.route(
+    "**/api/v3/ingest-admin/source-pacing/*/resume",
+    async (route) => {
+      adminWrites.push({
+        path: new URL(route.request().url()).pathname,
+        body: route.request().postDataJSON(),
+      });
+      fixture.control.pauses = 0;
+      fixture.control.pacing = [];
+      await route.fulfill({
+        json: {
+          scope: "service:twitter",
+          pacing_cleared: true,
+          previous_reason: "challenge",
+          requeued_runs: 1,
+          skipped_runs: 0,
+        },
+      });
+    },
+  );
+
+  await page.goto("/review-queue?kind=runs");
+  await expect(page.getByText("Twitter / X fetching is paused")).toBeVisible();
+  await expect(page.getByText(run.collection_label)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Inspect attempts" }),
+  ).toHaveAttribute(
+    "href",
+    new RegExp(`archive-activity\\?.*item=${run.uuid}`),
+  );
+
+  await page.getByRole("button", { name: "Resume site" }).click();
+  await expect(page.getByText("Twitter / X fetching is paused")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Retry run" }).click();
+  await page.getByRole("button", { name: "Cancel run" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Cancel this scrape run?" }),
+  ).toBeVisible();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Cancel run" })
+    .click();
+
+  expect(adminWrites).toEqual([
+    {
+      path: "/api/v3/ingest-admin/source-pacing/service%3Atwitter/resume",
+      body: { requeue_deferred: true },
+    },
+    {
+      path: `/api/v3/ingest-admin/runs/${run.uuid}/review`,
+      body: { expected_revision: run.revision, action: "retry" },
+    },
+    {
+      path: `/api/v3/ingest-admin/runs/${run.uuid}/review`,
+      body: { expected_revision: run.revision, action: "cancel" },
+    },
+  ]);
 });

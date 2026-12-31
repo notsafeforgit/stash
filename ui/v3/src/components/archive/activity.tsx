@@ -27,6 +27,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PostEmpty } from "./posts/shared";
+import { SourcePacingBanner } from "./source-pacing-banner";
 import { ScrapeMetrics } from "./activity/scrape-metrics";
 import { ActivityFilters } from "./activity/filters";
 import { ActivityDetail } from "./activity/detail";
@@ -128,6 +129,9 @@ export function ArchiveActivity({
           />
         )}
         <div className={cn("flex flex-col gap-6", item && "hidden")}>
+          {view === "runs" && (
+            <SourcePacingBanner refresh={refresh} onResumed={reload} />
+          )}
           <ActivityFilters value={search} onChange={onChange} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">

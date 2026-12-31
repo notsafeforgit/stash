@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stashapp/stash/pkg/models"
 )
@@ -35,6 +36,8 @@ func (s *ArchiveReviewStore) Queue(ctx context.Context, filter models.ArchiveRev
 		return s.media(ctx, filter, page)
 	case "sources":
 		return s.sources(ctx, filter, page)
+	case "runs":
+		return s.runs(ctx, filter, page)
 	default:
 		return nil, models.ErrArchiveReviewInvalid
 	}
@@ -238,9 +241,40 @@ func (s *ArchiveReviewStore) sources(ctx context.Context, filter models.ArchiveR
 	return page, nil
 }
 
+const archiveReviewDeferredRunsWhere = ` WHERE r.state='deferred' AND NOT EXISTS(SELECT 1 FROM source_run_consolidations c WHERE c.source_uuid=r.uuid)`
+
+// Deferred source runs wait for the owner to retry or cancel them.
+func (s *ArchiveReviewStore) runs(ctx context.Context, filter models.ArchiveReviewFilter, page *models.ArchiveReviewPage) (*models.ArchiveReviewPage, error) {
+	var rows []runActivityRow
+	if err := dbWrapper.Select(ctx, &rows, runActivitySelect+archiveReviewDeferredRunsWhere+" AND r.uuid>? ORDER BY r.uuid LIMIT ?",
+		filter.After, filter.Limit+1); err != nil {
+		return nil, err
+	}
+	if len(rows) > filter.Limit {
+		rows = rows[:filter.Limit]
+		page.Next = rows[len(rows)-1].UUID
+	}
+	for _, row := range rows {
+		run := row.resolve()
+		page.Items = append(page.Items, models.ArchiveReviewItem{UUID: row.UUID, Reasons: []string{"source_run_deferred"}, Run: &run})
+	}
+	page.Checked = len(rows)
+	return page, nil
+}
+
 func (s *ArchiveReviewStore) Summary(ctx context.Context) (*models.ArchiveReviewSummary, error) {
 	ret := &models.ArchiveReviewSummary{}
-	err := dbWrapper.Get(ctx, &ret.Sources, "SELECT count(*) FROM (SELECT 1"+linkedRedgifsPendingHolds+" LIMIT ?)",
-		linkedRedgifsHoldArgs(models.ArchiveReviewSummaryLimit)...)
-	return ret, err
+	if err := dbWrapper.Get(ctx, &ret.Sources, "SELECT count(*) FROM (SELECT 1"+linkedRedgifsPendingHolds+" LIMIT ?)",
+		linkedRedgifsHoldArgs(models.ArchiveReviewSummaryLimit)...); err != nil {
+		return nil, err
+	}
+	if err := dbWrapper.Get(ctx, &ret.Runs, "SELECT count(*) FROM (SELECT 1 FROM source_runs r"+archiveReviewDeferredRunsWhere+" LIMIT ?)",
+		models.ArchiveReviewSummaryLimit); err != nil {
+		return nil, err
+	}
+	if err := dbWrapper.Get(ctx, &ret.Pauses, "SELECT count(*) FROM (SELECT 1 FROM source_pacing WHERE available_at_ms>? AND reason IN ('authentication','challenge') LIMIT ?)",
+		time.Now().UTC().UnixMilli(), models.ArchiveReviewSummaryLimit); err != nil {
+		return nil, err
+	}
+	return ret, nil
 }

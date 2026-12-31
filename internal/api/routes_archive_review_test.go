@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,11 +50,36 @@ func TestArchiveReviewQueueHTTPPopulatedContracts(t *testing.T) {
 			return err
 		}
 		_, err = repo.SourceAttachment.RecordMediaEvidence(ctx, models.SourceMediaEvidence{UUID: uuid.NewString(), PostUUID: post.UUID, MediaUUID: scene, Basis: "legacy", Details: []byte(`{}`)})
+		if err != nil {
+			return err
+		}
+		producer, err := repo.Ingest.CreateProducer(ctx, "Review fixture")
+		if err != nil {
+			return err
+		}
+		deferredCollection, err := repo.SourceCollection.Put(ctx, models.SourceCollectionInput{UUID: "7b8f9c2a-3d4e-4f5a-8b6c-1d2e3f4a5b6c", Origin: "review", SourceCollectionDefinition: models.SourceCollectionDefinition{
+			Label: "Reddit / deferred_example", Kind: "account", Namespace: "native:reddit", State: "active", TargetURL: "https://www.reddit.com/user/deferred_example/submitted/"}})
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC().Truncate(time.Millisecond)
+		submitted, err := repo.SourceRun.Submit(ctx, producer.UUID, models.SourceRunRequest{RequestUUID: uuid.NewString(), CollectionUUID: deferredCollection.UUID,
+			CollectionRevision: deferredCollection.Revision, Operation: "enrich", PolicySHA256: strings.Repeat("a", 64), Window: models.SourceWindow{Until: now}}, now, 100)
+		if err != nil {
+			return err
+		}
+		owner := uuid.NewString()
+		claimed, err := repo.SourceRun.Claim(ctx, submitted.UUID, producer.UUID, owner, submitted.PolicySHA256, now, time.Minute)
+		if err != nil {
+			return err
+		}
+		_, err = repo.SourceRun.Finish(ctx, claimed.Lease(),
+			models.SourceRunOutcome{State: "deferred", ErrorCode: "source_rejected"}, now.Add(time.Second))
 		return err
 	}))
 	handler := (&nativeArchiveRoutes{repo: repo}).router()
 	fixtures := map[string]json.RawMessage{}
-	for _, kind := range []string{"accounts", "media", "sources"} {
+	for _, kind := range []string{"accounts", "media", "sources", "runs"} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/review-queue/"+kind, nil))
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -71,7 +97,7 @@ func TestArchiveReviewQueueHTTPPopulatedContracts(t *testing.T) {
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/review-summary", nil))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.JSONEq(t, `{"sources":1}`, w.Body.String())
+	require.JSONEq(t, `{"sources":1,"runs":1,"pauses":0}`, w.Body.String())
 	fixtures["summary"] = append(json.RawMessage(nil), w.Body.Bytes()...)
 	// Opt-in fixture export lets the browser client validate actual HTTP bytes.
 	// Normal test runs never rewrite checked-in fixtures.
@@ -88,7 +114,7 @@ func TestArchiveReviewQueueHTTPReadOnlyAndStrictFilters(t *testing.T) {
 	require.NoError(t, db.Open(filepath.Join(t.TempDir(), "queue.sqlite")))
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	handler := (&nativeArchiveRoutes{repo: db.Repository()}).router()
-	for _, kind := range []string{"accounts", "media", "sources"} {
+	for _, kind := range []string{"accounts", "media", "sources", "runs"} {
 		for _, tc := range []struct {
 			method, suffix string
 			status         int
@@ -125,7 +151,7 @@ func TestArchiveReviewQueueHTTPReadOnlyAndStrictFilters(t *testing.T) {
 		handler.ServeHTTP(w, httptest.NewRequest(tc.method, "/review-summary"+tc.suffix, nil))
 		require.Equal(t, tc.status, w.Code, "%s %s: %s", tc.method, tc.suffix, w.Body.String())
 		if tc.status == 200 {
-			require.JSONEq(t, `{"sources":0}`, w.Body.String())
+			require.JSONEq(t, `{"sources":0,"runs":0,"pauses":0}`, w.Body.String())
 		}
 	}
 }

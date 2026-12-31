@@ -3,6 +3,7 @@ import {
   ArchiveNextPage,
 } from "@/components/archive/pagination";
 import { useCallback, useState } from "react";
+import { useIntl } from "react-intl";
 import { Link } from "@tanstack/react-router";
 import { useMsg } from "@/hooks/message";
 import {
@@ -17,8 +18,12 @@ import {
   type CollectionInput,
 } from "@/core/native-archive/collection-api";
 import { createSubscriptionAPI } from "@/core/native-archive/subscription-api";
-import { refreshReviewAttention } from "@/hooks/use-review-attention";
+import {
+  refreshReviewAttention,
+  useReviewAttentionSummary,
+} from "@/hooks/use-review-attention";
 import { useListScrollRestoration } from "@/components/list/use-list-scroll-restoration";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -32,8 +37,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ReviewError } from "@/components/detail/native-metadata/shared";
 import { AccountName, AccountService } from "./accounts/shared";
-import { useActivityRead } from "./activity/shared";
+import {
+  ActivityState,
+  ActivityTime,
+  useActivityRead,
+} from "./activity/shared";
 import { PostEmpty, PostSection } from "./posts/shared";
+import { SourcePacingBanner } from "./source-pacing-banner";
+import { SourceRunActions, useRunErrorExplanation } from "./source-run-actions";
 
 function ReviewLink({ item }: { item: ReviewQueueItem }) {
   const msg = useMsg();
@@ -103,6 +114,10 @@ function ReviewCard({ item }: { item: ReviewQueueItem }) {
     source_repost_hold: msg(
       "review_queue.source_held",
       "Held by the repost limit",
+    ),
+    source_run_deferred: msg(
+      "review_queue.run_deferred",
+      "Scrape run deferred",
     ),
   };
   const title = item.account ? (
@@ -265,6 +280,102 @@ function HeldSourceCard({
   );
 }
 
+type DeferredRun = ReviewQueueItem & {
+  run: NonNullable<ReviewQueueItem["run"]>;
+};
+
+function DeferredRunCard({
+  item,
+  resolved,
+}: {
+  item: DeferredRun;
+  resolved: () => void;
+}) {
+  const msg = useMsg();
+  const intl = useIntl();
+  const run = item.run;
+  const explanation = useRunErrorExplanation(run.error_code);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="wrap-anywhere">{run.collection_label}</CardTitle>
+        <CardDescription>
+          <ActivityTime value={run.updated_at} />
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <ActivityState state={run.state} />
+          <span className="text-sm">
+            {run.operation === "download"
+              ? msg("archive_activity.download", "Download media")
+              : msg("archive_activity.metadata_only", "Fetch metadata only")}
+          </span>
+          <span className="text-sm text-muted-foreground">
+            {intl.formatMessage(
+              {
+                id: "archive_activity.attempt_count",
+                defaultMessage:
+                  "{count, plural, one {# attempt} other {# attempts}}",
+              },
+              { count: run.attempt_count },
+            )}
+          </span>
+        </div>
+        {explanation && <p className="text-sm">{explanation}</p>}
+        {run.error_code && (
+          <div>
+            <code className="wrap-anywhere text-xs">{run.error_code}</code>
+          </div>
+        )}
+        <dl className="flex flex-col gap-1 text-sm">
+          <dt>{msg("review_queue.source_profile", "Profile")}</dt>
+          <dd data-selectable-text className="wrap-anywhere">
+            {run.target_url}
+          </dd>
+        </dl>
+        <SourceRunActions run={run} onResolved={resolved} />
+      </CardContent>
+      <CardFooter className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          render={
+            <Link
+              to="/archive-activity"
+              search={{
+                view: "runs",
+                kind: "",
+                state: "",
+                collection: "",
+                item: run.uuid,
+              }}
+            />
+          }
+        >
+          {msg("review_queue.inspect_run", "Inspect attempts")}
+        </Button>
+        <Button
+          variant="ghost"
+          render={
+            <Link
+              to="/collections"
+              search={{
+                collection:
+                  run.canonical_collection_uuid ?? run.collection_uuid,
+                q: "",
+                state: "",
+                kind: "",
+              }}
+            />
+          }
+        >
+          {msg("review_queue.manage_source", "Manage source")}
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
 export function ReviewQueue({
   search,
   onChange,
@@ -274,6 +385,7 @@ export function ReviewQueue({
 }) {
   const msg = useMsg();
   const [api] = useState(() => createReviewQueueAPI());
+  const summary = useReviewAttentionSummary();
   const [refresh, setRefresh] = useState(0);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const { kind } = search;
@@ -291,6 +403,7 @@ export function ReviewQueue({
     [api, kind, after],
   );
   const read = useActivityRead(key, load, refresh);
+  const reload = useCallback(() => setRefresh((n) => n + 1), []);
   useListScrollRestoration(
     "review-queue",
     scroller,
@@ -310,6 +423,10 @@ export function ReviewQueue({
       "review_queue.sources_help",
       "Redgifs uploaders found beyond nine in one Reddit download folder are held as paused sources. Enable one to download it and add its profile to the Reddit owner's performer, or dismiss it to keep it paused.",
     ),
+    runs: msg(
+      "review_queue.runs_help",
+      "Deferred scrape runs paused after an error or limit and wait for your decision. Retrying keeps saved progress; cancelling retires the run.",
+    ),
   };
   return (
     <div
@@ -325,10 +442,11 @@ export function ReviewQueue({
           <p className="text-muted-foreground">
             {msg(
               "review_queue.description",
-              "Review current account, media and source decisions in the archive.",
+              "Review current account, media, source and scrape run decisions in the archive.",
             )}
           </p>
         </header>
+        <SourcePacingBanner refresh={refresh} onResumed={reload} />
         <ToggleGroup
           aria-label={msg("review_queue.kind", "Review type")}
           variant="outline"
@@ -344,17 +462,26 @@ export function ReviewQueue({
           <ToggleGroupItem value="media">
             {msg("review_queue.media", "Media")}
           </ToggleGroupItem>
-          <ToggleGroupItem value="sources">
+          <ToggleGroupItem value="sources" className="gap-1.5">
             {msg("review_queue.sources", "Sources")}
+            {summary.sources > 0 && (
+              <Badge variant="secondary" aria-hidden="true">
+                {summary.sources}
+              </Badge>
+            )}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="runs" className="gap-1.5">
+            {msg("review_queue.runs", "Runs")}
+            {summary.runs > 0 && (
+              <Badge variant="secondary" aria-hidden="true">
+                {summary.runs}
+              </Badge>
+            )}
           </ToggleGroupItem>
         </ToggleGroup>
         <p className="text-sm text-muted-foreground">{descriptions[kind]}</p>
         <div>
-          <Button
-            variant="outline"
-            disabled={read.busy}
-            onClick={() => setRefresh((n) => n + 1)}
-          >
+          <Button variant="outline" disabled={read.busy} onClick={reload}>
             {msg("actions.refresh", "Refresh")}
           </Button>
         </div>
@@ -364,17 +491,20 @@ export function ReviewQueue({
           />
         )}
         {read.error !== undefined && (
-          <ReviewError
-            error={read.error}
-            retry={() => setRefresh((n) => n + 1)}
-          />
+          <ReviewError error={read.error} retry={reload} />
         )}
         {read.current?.items.map((item) =>
           item.collection ? (
             <HeldSourceCard
               key={item.uuid}
               item={item as HeldSource}
-              resolved={() => setRefresh((n) => n + 1)}
+              resolved={reload}
+            />
+          ) : item.run ? (
+            <DeferredRunCard
+              key={item.uuid}
+              item={item as DeferredRun}
+              resolved={reload}
             />
           ) : (
             <ReviewCard key={item.uuid} item={item} />

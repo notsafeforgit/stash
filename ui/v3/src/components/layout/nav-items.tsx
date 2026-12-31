@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { getRegisteredNavItems, type NavPlacement } from "@/plugins";
 import { useSourceTracking } from "@/hooks/use-source-tracking";
-import { useReviewAttention } from "@/hooks/use-review-attention";
+import { useReviewAttentionSummary } from "@/hooks/use-review-attention";
 
 export interface NavItem {
   label: React.ReactNode;
@@ -107,7 +107,8 @@ export function useNavItems(opts?: {
 }): NavItem[] {
   const intl = useIntl();
   const sourceTracking = useSourceTracking();
-  const reviews = useReviewAttention();
+  const reviewSummary = useReviewAttentionSummary();
+  const reviews = reviewSummary.total;
   const placement = opts?.placement ?? "main";
   const placements = typeof placement === "string" ? [placement] : placement;
 
@@ -132,7 +133,9 @@ export function useNavItems(opts?: {
             to: "/review-queue",
             ...(reviews > 0 && {
               badge: reviews,
-              search: { kind: "sources" },
+              search: {
+                kind: reviewSummary.sources > 0 ? "sources" : "runs",
+              },
             }),
           },
           {

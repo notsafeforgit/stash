@@ -88,7 +88,7 @@ func (f *FFMpeg) hlsHDRFilter(codec VideoCodec, color videoColorMetadata, fullhw
 		filter = filter.Append("hwmap=derive_device=" + device + ":reverse=1:extra_hw_frames=64")
 		filter = filter.Append("format=" + device)
 	} else {
-		filter = softwareToneMapFilter(filter)
+		filter = f.softwareToneMapFilter(filter, color)
 	}
 	return f.appendHDRSideDataDelete(filter), true
 }
@@ -131,7 +131,7 @@ func (f *FFMpeg) hlsScrubHDRFilter(codec VideoCodec, vf *models.VideoFile, maxSi
 		}
 		filter = filter.Append("hwdownload,format=p010")
 		filter = prependVideoFilter(filter, hdrInputFilter(color))
-		filter = softwareToneMapFilter(filter)
+		filter = f.softwareToneMapFilter(filter, color)
 		filter = f.appendHDRSideDataDelete(filter)
 		return prependVideoFilter(filter, f.hwFilterInit(codec, false)), true
 	}
@@ -142,15 +142,27 @@ func (f *FFMpeg) hlsScrubHDRFilter(codec VideoCodec, vf *models.VideoFile, maxSi
 	} else if maxSize > 0 {
 		scale = scale.ScaleDimensions(-2, maxSize)
 	}
-	filter := softwareToneMapFilter(prependVideoFilter(hdrInputFilter(color), scale))
+	filter := f.softwareToneMapFilter(prependVideoFilter(hdrInputFilter(color), scale), color)
 	filter = f.appendHDRSideDataDelete(filter)
 	return prependVideoFilter(filter, f.hwFilterInit(codec, false)), true
 }
 
 // softwareToneMapFilter appends the CPU HLG/PQ to 8-bit BT.709 conversion to
 // a chain whose frames already carry their HDR tags (see hdrInputFilter).
-func softwareToneMapFilter(filter VideoFilter) VideoFilter {
-	filter = filter.Append("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709")
+// When Jellyfin FFmpeg's stateless SIMD tonemapx filter is available, it
+// matches tonemap_opencl bit-for-bit across HLG, PQ, and Dolby Vision without
+// temporal peak-detection flicker. On stock FFmpeg, zscale uses BT.2408
+// reference white (npl=203 for PQ, npl=500 for HLG's 1000-nit system-gamma
+// curve) so highlights are not blown out.
+func (f *FFMpeg) softwareToneMapFilter(filter VideoFilter, color videoColorMetadata) VideoFilter {
+	if f.SupportsFilter("tonemapx") {
+		return filter.Append("tonemapx=tonemap=mobius:p=bt709:t=bt709:m=bt709:r=tv:format=yuv420p")
+	}
+	npl := "203"
+	if !color.isPQ() {
+		npl = "500"
+	}
+	filter = filter.Append("zscale=t=linear:npl=" + npl + ",format=gbrpf32le,zscale=p=bt709")
 	filter = filter.Append("tonemap=mobius:param=0.3:desat=2")
 	return filter.Append("zscale=t=bt709:m=bt709:r=limited,format=yuv420p")
 }

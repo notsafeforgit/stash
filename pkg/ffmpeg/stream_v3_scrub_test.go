@@ -293,8 +293,20 @@ func TestV3ScrubHDRToneMappingMatchesStillAndIsFrameConsistent(t *testing.T) {
 	vaapiFilter, ok := enc.hlsScrubHDRFilter(VideoCodecV264, vaapiVf, 240, colorMetadataFromModel(vaapiVf), true)
 	require.True(t, ok)
 	require.Contains(t, string(vaapiFilter), "scale_vaapi=w=426:h=240:format=p010,hwdownload,format=p010")
-	require.Contains(t, string(vaapiFilter), "tonemap=mobius:param=0.3:desat=2")
+	if enc.SupportsFilter("tonemapx") {
+		require.Contains(t, string(vaapiFilter), "tonemapx=tonemap=mobius:p=bt709:t=bt709:m=bt709:r=tv:format=yuv420p")
+	} else {
+		require.Contains(t, string(vaapiFilter), "zscale=t=linear:npl=500")
+		require.Contains(t, string(vaapiFilter), "tonemap=mobius:param=0.3:desat=2")
+	}
 	require.NotContains(t, string(vaapiFilter), "tonemap_opencl")
+
+	// When tonemapx is advertised (Jellyfin FFmpeg), prefer it for exact parity with tonemap_opencl.
+	tonemapxEnc := &FFMpeg{filters: map[string]bool{"tonemapx": true}}
+	txFilter, txOK := tonemapxEnc.hlsScrubHDRFilter(VideoCodecV264, vaapiVf, 240, colorMetadataFromModel(vaapiVf), true)
+	require.True(t, txOK)
+	require.Contains(t, string(txFilter), "scale_vaapi=w=426:h=240:format=p010,hwdownload,format=p010,setparams=color_trc=arib-std-b67")
+	require.Contains(t, string(txFilter), "tonemapx=tonemap=mobius:p=bt709:t=bt709:m=bt709:r=tv:format=yuv420p")
 
 	for _, transfer := range []string{colorTransferHLG, colorTransferPQ} {
 		t.Run(transfer, func(t *testing.T) {
@@ -319,7 +331,11 @@ func TestV3ScrubHDRToneMappingMatchesStillAndIsFrameConsistent(t *testing.T) {
 			for _, a := range args {
 				argsJoined += " " + a
 			}
-			require.Contains(t, argsJoined, "scale=-2:240,zscale=t=linear")
+			if enc.SupportsFilter("tonemapx") {
+				require.Contains(t, argsJoined, "scale=-2:240,tonemapx=")
+			} else {
+				require.Contains(t, argsJoined, "scale=-2:240,zscale=t=linear")
+			}
 
 			out, err = exec.CommandContext(ctx, encoderPath, args...).CombinedOutput()
 			require.NoError(t, err, "%s", out)
@@ -339,9 +355,14 @@ func TestV3ScrubHDRToneMappingMatchesStillAndIsFrameConsistent(t *testing.T) {
 			frame0Luma := int(rawVideo[0])
 			frame9Luma := int(rawVideo[frameBytes*9])
 			require.InDelta(t, frame0Luma, frame9Luma, 2, "frame 0 and later frames must have identical tone-mapped brightness")
+			if transfer == colorTransferHLG {
+				// Mid-gray HLG (512/1024) must stay near natural SDR midtone (~100) rather than blowing out (~180+ with npl=100).
+				require.Less(t, frame0Luma, 130, "HLG midtone must not be blown out")
+				require.Greater(t, frame0Luma, 70, "HLG midtone must not be crushed")
+			}
 
 			// Compare against Tier 1 keyframe still.
-			stillFilter := keyframeStillFilter(vf, colorMetadataFromModel(vf), 240)
+			stillFilter := keyframeStillFilter(enc, vf, colorMetadataFromModel(vf), 240)
 			still, err := enc.extractKeyframeStill(ctx, source, 0, true, stillFilter, 5*time.Second)
 			require.NoError(t, err)
 			stillPath := filepath.Join(dir, "still.jpg")

@@ -907,12 +907,20 @@ func TestSplitJPEGStream(t *testing.T) {
 }
 
 func TestKeyframeStillFilter(t *testing.T) {
-	sdr := keyframeStillFilter(&models.VideoFile{Width: 3840, Height: 2160}, videoColorMetadata{}, 240)
+	sdr := keyframeStillFilter(nil, &models.VideoFile{Width: 3840, Height: 2160}, videoColorMetadata{}, 240)
 	require.Equal(t, VideoFilter("scale=-2:240"), sdr)
-	portrait := keyframeStillFilter(&models.VideoFile{Width: 2160, Height: 3840}, videoColorMetadata{}, 240)
+	portrait := keyframeStillFilter(nil, &models.VideoFile{Width: 2160, Height: 3840}, videoColorMetadata{}, 240)
 	require.Equal(t, VideoFilter("scale=240:-2"), portrait)
-	require.Equal(t, VideoFilter(""), keyframeStillFilter(&models.VideoFile{Width: 320, Height: 180}, videoColorMetadata{}, 240))
-	hdr := string(keyframeStillFilter(&models.VideoFile{Width: 3840, Height: 2160}, videoColorMetadata{Transfer: colorTransferHLG}, 240))
+	require.Equal(t, VideoFilter(""), keyframeStillFilter(nil, &models.VideoFile{Width: 320, Height: 180}, videoColorMetadata{}, 240))
+	hdr := string(keyframeStillFilter(nil, &models.VideoFile{Width: 3840, Height: 2160}, videoColorMetadata{Transfer: colorTransferHLG}, 240))
 	require.True(t, strings.HasPrefix(hdr, "setparams=color_trc=arib-std-b67"), hdr)
 	require.Less(t, strings.Index(hdr, "scale=-2:240"), strings.Index(hdr, "tonemap="), "scale before tone mapping")
+	require.Contains(t, hdr, "zscale=t=linear:npl=500")
+
+	pq := string(keyframeStillFilter(nil, &models.VideoFile{Width: 3840, Height: 2160}, videoColorMetadata{Transfer: colorTransferPQ}, 240))
+	require.Contains(t, pq, "zscale=t=linear:npl=203")
+
+	tonemapxEnc := &FFMpeg{filters: map[string]bool{"tonemapx": true}}
+	hdrTX := string(keyframeStillFilter(tonemapxEnc, &models.VideoFile{Width: 3840, Height: 2160}, videoColorMetadata{Transfer: colorTransferHLG}, 240))
+	require.Contains(t, hdrTX, "scale=-2:240,tonemapx=tonemap=mobius:p=bt709:t=bt709:m=bt709:r=tv:format=yuv420p")
 }

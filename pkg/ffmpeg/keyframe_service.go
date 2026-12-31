@@ -53,7 +53,7 @@ type KeyframeStore interface {
 // keyframeStillRevision identifies the still pipeline (dimensions, tone
 // mapping, encoder). A change gives every file a new public version so
 // immutable browser copies are not reused.
-const keyframeStillRevision = 1
+const keyframeStillRevision = 2
 
 const (
 	// One demux scan at a time: it reads the whole file.
@@ -434,7 +434,7 @@ func (s *keyframeService) still(ctx context.Context, src *keyframeSource, t floa
 	if index != nil {
 		color = mergeProbedColor(color, index.color)
 	}
-	filter := keyframeStillFilter(src.vf, color, s.maxResolution)
+	filter := keyframeStillFilter(s.encoder, src.vf, color, s.maxResolution)
 
 	var target int64
 	stillKey := ""
@@ -566,7 +566,7 @@ func (s *keyframeService) extractStills(ctx context.Context, src *keyframeSource
 		return fmt.Errorf("%w: ffmpeg is unavailable", errKeyframeExtraction)
 	}
 	slices.Sort(missing)
-	filter := keyframeStillFilter(src.vf, mergeProbedColor(colorMetadataFromModel(src.vf), index.color), s.maxResolution)
+	filter := keyframeStillFilter(s.encoder, src.vf, mergeProbedColor(colorMetadataFromModel(src.vf), index.color), s.maxResolution)
 	stills, elapsed, err := s.encoder.extractKeyframeStills(ctx, src.path, index.startUS, missing, filter, s.batchTimeout)
 	if err != nil {
 		if ctx.Err() != nil {

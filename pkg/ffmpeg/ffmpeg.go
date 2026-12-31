@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	stashExec "github.com/stashapp/stash/pkg/exec"
 	"github.com/stashapp/stash/pkg/fsutil"
@@ -222,6 +223,8 @@ type FFMpeg struct {
 	hwCodecSupport      []VideoCodec
 	hwCodecSupportMutex sync.RWMutex
 	encoders            map[string]bool
+	filters             map[string]bool
+	filtersOnce         sync.Once
 }
 
 // Creates a new FFMpeg encoder
@@ -244,7 +247,7 @@ func NewEncoder(ffmpegPath string) *FFMpeg {
 	return ret
 }
 
-// parseEncoders returns the encoder names listed by `ffmpeg -encoders`.
+// parseEncoders returns the encoder or filter names listed by `ffmpeg -encoders` / `ffmpeg -filters`.
 // Each entry line is "<flags> <name> <description>"; header lines add harmless junk names.
 func parseEncoders(output string) map[string]bool {
 	ret := make(map[string]bool)
@@ -260,6 +263,29 @@ func parseEncoders(output string) map[string]bool {
 // If encoder detection failed, every encoder is assumed supported.
 func (f *FFMpeg) SupportsEncoder(encoder VideoCodec) bool {
 	return f.encoders == nil || f.encoders[encoder.CodeName]
+}
+
+// SupportsFilter returns true if this ffmpeg binary explicitly advertised name
+// in `ffmpeg -filters`. Detection runs lazily once on first check so non-HDR
+// paths and mock binaries without `-filters` handlers incur no extra spawn.
+func (f *FFMpeg) SupportsFilter(name string) bool {
+	if f == nil {
+		return false
+	}
+	f.filtersOnce.Do(func() {
+		if f.filters != nil || f.ffmpeg == "" || f.encoders == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		out, err := stashExec.CommandContext(ctx, f.ffmpeg, "-hide_banner", "-filters").Output()
+		if err != nil {
+			logger.Warnf("FFMpeg filters not detected %v", err)
+			return
+		}
+		f.filters = parseEncoders(string(out))
+	})
+	return f.filters[name]
 }
 
 // Returns an exec.Cmd that can be used to run ffmpeg using args.

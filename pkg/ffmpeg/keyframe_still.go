@@ -32,7 +32,7 @@ var errNoKeyframeDecoded = errors.New("ffmpeg decoded no keyframe")
 // matrix before these filters, and stored dimensions are display dimensions.
 // HDR frames are scaled at their original bit depth before tone mapping, which
 // keeps a 4K still inexpensive.
-func keyframeStillFilter(vf *models.VideoFile, color videoColorMetadata, maxResolution int) VideoFilter {
+func keyframeStillFilter(encoder *FFMpeg, vf *models.VideoFile, color videoColorMetadata, maxResolution int) VideoFilter {
 	var scale VideoFilter
 	if vf.Width > 0 && vf.Height > 0 {
 		scale = scale.ScaleMax(vf.Width, vf.Height, maxResolution)
@@ -42,7 +42,7 @@ func keyframeStillFilter(vf *models.VideoFile, color videoColorMetadata, maxReso
 	if !color.isHDR() {
 		return scale
 	}
-	return softwareToneMapFilter(prependVideoFilter(hdrInputFilter(color), scale))
+	return encoder.softwareToneMapFilter(prependVideoFilter(hdrInputFilter(color), scale), color)
 }
 
 // keyframeStillArgs decodes only keyframes from a software decoder. With

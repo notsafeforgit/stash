@@ -41,7 +41,7 @@ func BenchmarkKeyframeStill(b *testing.B) {
 			args := append([]string{"-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=" + strconv.Itoa(fixture.width) + "x" + strconv.Itoa(fixture.height) + ":rate=30", "-t", "3"}, fixture.args...)
 			runKeyframeTool(b, encoder, append(args, path)...)
 			vf := &models.VideoFile{BaseFile: &models.BaseFile{Path: path}, Width: fixture.width, Height: fixture.height}
-			filter := keyframeStillFilter(vf, fixture.color, 240)
+			filter := keyframeStillFilter(f, vf, fixture.color, 240)
 			var ffmpegTime time.Duration
 			var size int
 			b.ResetTimer()
@@ -95,7 +95,7 @@ func BenchmarkKeyframeStills(b *testing.B) {
 		}
 		targets := index.times[1:17]
 		vf := &models.VideoFile{BaseFile: &models.BaseFile{Path: path}, Width: fixture.width, Height: fixture.height}
-		filter := keyframeStillFilter(vf, fixture.color, 240)
+		filter := keyframeStillFilter(f, vf, fixture.color, 240)
 
 		b.Run(fixture.name+"/batch16", func(b *testing.B) {
 			var ffmpegTime time.Duration

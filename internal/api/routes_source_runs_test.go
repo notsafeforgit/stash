@@ -301,3 +301,96 @@ func TestSourcePacingAdminRoutes(t *testing.T) {
 	require.False(t, resumed.PacingCleared)
 	require.Zero(t, resumed.RequeuedRuns)
 }
+
+func TestSourceRunReviewRetireSourceRoute(t *testing.T) {
+	config.InitializeEmpty()
+	db := sqlite.NewDatabase()
+	require.NoError(t, db.Open(filepath.Join(t.TempDir(), "retire.sqlite")))
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	service := ingest.New(db.Repository())
+	routes := &ingestRoutes{service: service, fileIngestion: true}
+	var producer *models.IngestProducer
+	var collection *models.SourceCollection
+	var root *models.MediaRoot
+	var sub *models.SourceSubscription
+	binding, err := archive.ProbeMediaRoot(t.TempDir())
+	require.NoError(t, err)
+	require.NoError(t, service.Repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		var err error
+		producer, err = service.Repo.Ingest.CreateProducer(ctx, "Twitter worker")
+		require.NoError(t, err)
+		root, err = service.Repo.MediaRoot.Put(ctx, models.MediaRootInput{Origin: "review", MediaRootDefinition: models.MediaRootDefinition{Label: "Downloads", State: "active", Binding: binding}})
+		require.NoError(t, err)
+		collection, err = service.Repo.SourceCollection.Put(ctx, models.SourceCollectionInput{SourceCollectionDefinition: models.SourceCollectionDefinition{
+			Label: "Twitter account", Kind: "account", Namespace: "native:twitter", State: "active", TargetURL: "https://x.com/i/user/999", RootUUID: &root.UUID, PathPrefix: "Twitter",
+		}, Origin: "review"})
+		require.NoError(t, err)
+		sub, err = service.Repo.SourceSubscription.Put(ctx, collection.UUID, models.SourceSubscriptionInput{ExpectedRevision: 0, Enabled: true})
+		return err
+	}))
+	_, token, err := service.IssueCredential(t.Context(), producer.UUID, []models.IngestScope{{CollectionUUID: collection.UUID, RootUUID: &root.UUID}}, nil)
+	require.NoError(t, err)
+	producerRouter := withIngestRoutes(http.NotFoundHandler(), service, true)
+	admin := chi.NewRouter()
+	admin.Mount("/api/v3/ingest-admin", routes.adminRouter())
+
+	send := func(router http.Handler, method, target, bearer string, body any) *httptest.ResponseRecorder {
+		payload, marshalErr := json.Marshal(body)
+		require.NoError(t, marshalErr)
+		r := httptest.NewRequest(method, target, bytes.NewReader(payload))
+		r.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	w := send(producerRouter, http.MethodPost, ingestPath+"/runs", token, models.SourceRunRequest{
+		RequestUUID: uuid.NewString(), CollectionUUID: collection.UUID, CollectionRevision: collection.Revision,
+		Operation: "download", PolicySHA256: strings.Repeat("a", 64), Window: models.SourceWindow{Until: now}, CooldownSeconds: 5,
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var run models.SourceRun
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &run))
+
+	w = send(producerRouter, http.MethodPost, ingestPath+"/runs", token, models.SourceRunRequest{
+		RequestUUID: uuid.NewString(), CollectionUUID: collection.UUID, CollectionRevision: collection.Revision, SubscriptionRevision: sub.Revision,
+		Operation: "enrich", PolicySHA256: strings.Repeat("a", 64), Window: models.SourceWindow{Until: now}, CooldownSeconds: 5,
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var sibling models.SourceRun
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &sibling))
+
+	reviewPath := "/api/v3/ingest-admin/runs/" + run.UUID + "/review"
+	require.Equal(t, http.StatusBadRequest, send(admin, http.MethodPost, reviewPath, "", map[string]any{
+		"action": "retry", "expected_revision": run.Revision, "retire_source": true,
+	}).Code)
+	require.Equal(t, http.StatusBadRequest, send(admin, http.MethodPost, reviewPath, "", map[string]any{
+		"action": "cancel", "expected_revision": run.Revision, "reason": "needs retire_source",
+	}).Code)
+	require.Equal(t, http.StatusConflict, send(admin, http.MethodPost, reviewPath, "", map[string]any{
+		"action": "cancel", "expected_revision": run.Revision + 1, "retire_source": true,
+	}).Code)
+
+	w = send(admin, http.MethodPost, reviewPath, "", map[string]any{
+		"action": "cancel", "expected_revision": run.Revision, "retire_source": true,
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), `"state":"cancelled"`)
+
+	require.NoError(t, service.Repo.WithReadTxn(t.Context(), func(ctx context.Context) error {
+		c, err := service.Repo.SourceCollection.Find(ctx, collection.UUID)
+		require.NoError(t, err)
+		require.Equal(t, "retired", c.State)
+		curSub, err := service.Repo.SourceSubscription.Find(ctx, collection.UUID)
+		require.NoError(t, err)
+		require.False(t, curSub.Enabled)
+		sib, err := service.Repo.SourceRun.Find(ctx, sibling.UUID)
+		require.NoError(t, err)
+		require.Equal(t, "cancelled", sib.State)
+		return nil
+	}))
+}

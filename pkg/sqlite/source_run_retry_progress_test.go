@@ -234,3 +234,82 @@ func TestSourceRunRecheckKeepsOrdinaryFailureBackoff(t *testing.T) {
 	require.ErrorIs(t, err, models.ErrSourceRunConflict)
 	require.Equal(t, run, f.find(t, run.UUID))
 }
+
+func TestSourceRunRetireSource(t *testing.T) {
+	f := newSourceRunFixture(t)
+	var sub *models.SourceSubscription
+	require.NoError(t, f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		var err error
+		sub, err = f.repo.SourceSubscription.Put(ctx, f.collection.UUID, models.SourceSubscriptionInput{
+			ExpectedRevision: 0,
+			Enabled:          true,
+		})
+		return err
+	}))
+	require.True(t, sub.Enabled)
+
+	// 1. Deferred backfill run (non-subscription).
+	deferred := f.claim(t, f.submit(t, f.request()))
+	deferred, err := f.coordinator.Finish(t.Context(), f.token, deferred.Lease(), models.SourceRunOutcome{
+		State: "deferred", ErrorCode: "source_rejected",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "deferred", deferred.State)
+
+	// 2. Sibling queued subscription run (e.g. scheduled recheck after account_suspended).
+	subReq := f.request()
+	subReq.SubscriptionRevision = sub.Revision
+	subReq.Operation = "enrich"
+	subRun := f.submit(t, subReq)
+	require.Equal(t, "queued", subRun.State)
+
+	// 3. Sibling active running run (different policy so it doesn't coalesce).
+	runningReq := f.request()
+	runningReq.PolicySHA256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	f.now = deferred.AvailableAt.Add(10 * time.Second)
+	runningRun := f.claim(t, f.submit(t, runningReq))
+	require.NotNil(t, runningRun)
+	require.Equal(t, "running", runningRun.State)
+
+	// Stale revision fails atomically without mutating subscription, collection, or siblings.
+	err = f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		_, err := f.repo.SourceRun.RetireSource(ctx, deferred.UUID, deferred.Revision-1, "Account suspended", f.now)
+		return err
+	})
+	require.ErrorIs(t, err, models.ErrSourceRunConflict)
+	require.NoError(t, f.repo.WithReadTxn(t.Context(), func(ctx context.Context) error {
+		c, err := f.repo.SourceCollection.Find(ctx, f.collection.UUID)
+		require.NoError(t, err)
+		require.Equal(t, "active", c.State)
+		curSub, err := f.repo.SourceSubscription.Find(ctx, f.collection.UUID)
+		require.NoError(t, err)
+		require.True(t, curSub.Enabled)
+		return nil
+	}))
+
+	// Valid RetireSource cancels target + sibling runs, disables monitoring, and retires collection.
+	var retired *models.SourceRun
+	require.NoError(t, f.repo.WithTxn(t.Context(), func(ctx context.Context) error {
+		var err error
+		retired, err = f.repo.SourceRun.RetireSource(ctx, deferred.UUID, deferred.Revision, "Account suspended (404)", f.now)
+		return err
+	}))
+	require.Equal(t, "cancelled", retired.State)
+	require.Equal(t, "cancelled", f.find(t, subRun.UUID).State)
+	require.Equal(t, "monitoring_stopped", f.find(t, subRun.UUID).ErrorCode)
+	require.Equal(t, "cancelled", f.find(t, runningRun.UUID).State)
+
+	require.NoError(t, f.repo.WithReadTxn(t.Context(), func(ctx context.Context) error {
+		c, err := f.repo.SourceCollection.Find(ctx, f.collection.UUID)
+		require.NoError(t, err)
+		require.Equal(t, "retired", c.State)
+		curSub, err := f.repo.SourceSubscription.Find(ctx, f.collection.UUID)
+		require.NoError(t, err)
+		require.False(t, curSub.Enabled)
+		history, err := f.repo.SourceCollection.History(ctx, f.collection.UUID, 0, 10)
+		require.NoError(t, err)
+		require.NotEmpty(t, history)
+		require.Equal(t, "Account suspended (404)", history[len(history)-1].Reason)
+		return nil
+	}))
+}

@@ -28,10 +28,27 @@ export const sourceRunReviewInputSchema = z
     expected_revision: positive,
     action: sourceRunReviewActionSchema,
     credentials_repaired: z.boolean().optional(),
+    retire_source: z.boolean().optional(),
+    reason: z
+      .string()
+      .refine(
+        (value) =>
+          new TextEncoder().encode(value).length <= 4096 &&
+          !/\p{Cc}/u.test(value),
+      )
+      .optional(),
   })
   .refine(
     (input) => !input.credentials_repaired || input.action === "retry",
     "credentials_repaired requires retry",
+  )
+  .refine(
+    (input) => !input.retire_source || input.action === "cancel",
+    "retire_source requires cancel",
+  )
+  .refine(
+    (input) => !input.reason || input.retire_source,
+    "reason requires retire_source",
   );
 export type SourceRunReviewInput = z.infer<typeof sourceRunReviewInputSchema>;
 
@@ -84,6 +101,8 @@ export function createSourceRunAdminAPI(
       action: parsed.action,
     };
     if (parsed.credentials_repaired) payload.credentials_repaired = true;
+    if (parsed.retire_source) payload.retire_source = true;
+    if (parsed.reason) payload.reason = parsed.reason;
     const result = await request(
       `runs/${id}/review`,
       reviewedRunSchema,

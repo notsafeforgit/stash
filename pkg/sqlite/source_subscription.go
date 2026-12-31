@@ -204,7 +204,7 @@ func (s *SourceSubscriptionStore) StopPerformer(ctx context.Context, id string) 
 
 func cancelSubscribedRuns(ctx context.Context, collection string, now time.Time) error {
 	// Indexed by collection; unrelated library data and manual runs are untouched.
-	_, err := dbWrapper.Exec(ctx, `UPDATE source_runs SET state='cancelled',error_code='monitoring_stopped',revision=revision+1,updated_at_ms=?
+	_, err := dbWrapper.Exec(ctx, `UPDATE source_runs SET state='cancelled',error_code='monitoring_stopped',revision=revision+1,updated_at_ms=max(?,updated_at_ms)
 WHERE uuid IN (SELECT run_uuid FROM source_run_subscriptions WHERE collection_uuid=?) AND state IN ('queued','deferred')`, now.UnixMilli(), collection)
 	return err
 }

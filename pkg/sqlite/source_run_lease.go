@@ -518,6 +518,88 @@ func (s *SourceRunStore) RecheckAccount(ctx context.Context, id string, revision
 	return s.review(ctx, id, revision, "retry", true, now)
 }
 
+// RetireSource cancels the reviewed run, stops automatic monitoring on its
+// canonical collection, cancels any remaining active/pending runs for that
+// collection (including aliases), and marks the collection retired so no future
+// retries are scheduled. Existing media and history remain intact.
+func (s *SourceRunStore) RetireSource(ctx context.Context, id string, revision int64, reason string, now time.Time) (*models.SourceRun, error) {
+	if len(reason) > 4096 || strings.ContainsFunc(reason, unicode.IsControl) {
+		return nil, models.ErrSourceRunInvalid
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		reason = "Retired from scrape run review"
+	}
+	r, err := s.review(ctx, id, revision, "cancel", false, now)
+	if err != nil {
+		return nil, err
+	}
+	collections := &SourceCollectionStore{}
+	c, err := collections.Find(ctx, r.CollectionUUID)
+	if err != nil {
+		return nil, err
+	}
+	if c != nil && c.CanonicalUUID != "" && c.CanonicalUUID != c.UUID {
+		c, err = collections.Find(ctx, c.CanonicalUUID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if c == nil {
+		return r, nil
+	}
+	if subscribable(c) {
+		subscriptions := &SourceSubscriptionStore{}
+		sub, err := subscriptions.Find(ctx, c.UUID)
+		if err != nil {
+			return nil, err
+		}
+		if sub != nil && sub.Enabled {
+			if _, err := subscriptions.Put(ctx, c.UUID, models.SourceSubscriptionInput{
+				ExpectedRevision: sub.Revision,
+				Enabled:          false,
+			}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var siblings []struct {
+		UUID        string `db:"uuid"`
+		Revision    int64  `db:"revision"`
+		UpdatedAtMs int64  `db:"updated_at_ms"`
+	}
+	if err := dbWrapper.Select(ctx, &siblings, `SELECT r.uuid,r.revision,r.updated_at_ms FROM source_runs r
+ WHERE r.collection_uuid IN (SELECT ? UNION ALL SELECT alias_uuid FROM source_collection_aliases WHERE source_uuid=?)
+  AND r.state IN ('queued','deferred','running')
+  AND NOT EXISTS(SELECT 1 FROM source_run_consolidations c WHERE c.source_uuid=r.uuid)
+ ORDER BY r.id`, c.UUID, c.UUID); err != nil {
+		return nil, err
+	}
+	for _, sibling := range siblings {
+		cancelAt := now
+		if siblingUpdated := time.UnixMilli(sibling.UpdatedAtMs).UTC(); siblingUpdated.After(cancelAt) {
+			cancelAt = siblingUpdated
+		}
+		if _, err := s.review(ctx, sibling.UUID, sibling.Revision, "cancel", false, cancelAt); err != nil {
+			return nil, err
+		}
+	}
+	if c.State != "retired" {
+		def := c.SourceCollectionDefinition
+		def.State = "retired"
+		if _, err := collections.Put(ctx, models.SourceCollectionInput{
+			UUID:                       c.UUID,
+			ExpectedRevision:           c.Revision,
+			Origin:                     "review",
+			Reason:                     reason,
+			SourceCollectionDefinition: def,
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return r, nil
+}
+
 func (s *SourceRunStore) review(ctx context.Context, id string, revision int64, action string, credentialsRepaired bool, now time.Time) (*models.SourceRun, error) {
 	if err := managedArchiveJobWrite(ctx); err != nil {
 		return nil, err

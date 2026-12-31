@@ -66,19 +66,19 @@ export function useRunErrorExplanation(errorCode: string): string | undefined {
     ),
     account_not_found: msg(
       "archive_activity.error_account_not_found",
-      "The website reported this account as missing. It is scheduled for a later recheck unless you recheck now or cancel.",
+      "The website reported this account as missing. It is scheduled for a later recheck unless you recheck now or retire the source.",
     ),
     account_suspended: msg(
       "archive_activity.error_account_suspended",
-      "The website reported this account as suspended. It is scheduled for a later recheck unless you recheck now or cancel.",
+      "The website reported this account as suspended. It is scheduled for a later recheck unless you recheck now or retire the source.",
     ),
     account_unavailable: msg(
       "archive_activity.error_account_unavailable",
-      "The website reported this account as unavailable. It is scheduled for a later recheck unless you recheck now or cancel.",
+      "The website reported this account as unavailable. It is scheduled for a later recheck unless you recheck now or retire the source.",
     ),
     account_deleted: msg(
       "archive_activity.error_account_deleted",
-      "The website reported this account as deleted. Cancel if it should no longer be retried.",
+      "The website reported this account as deleted. Retire the source to stop all future retries.",
     ),
     rate_limited: msg(
       "archive_activity.error_rate_limited",
@@ -125,19 +125,23 @@ export function SourceRunActions({
   const intl = useIntl();
   const [fallbackApi] = useState(() => createSourceRunAdminAPI());
   const api = providedApi ?? fallbackApi;
-  const [busy, setBusy] = useState<"retry" | "recheck" | "cancel" | null>(null);
+  const [busy, setBusy] = useState<
+    "retry" | "recheck" | "cancel" | "retire" | null
+  >(null);
   const [error, setError] = useState<unknown>();
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [retireOpen, setRetireOpen] = useState(false);
 
   const actions = canReviewRun(run);
   if (!actions.any) return null;
 
   async function submit(
-    kind: "retry" | "recheck" | "cancel",
+    kind: "retry" | "recheck" | "cancel" | "retire",
     input: {
       expected_revision: number;
       action: "retry" | "cancel";
       credentials_repaired?: boolean;
+      retire_source?: boolean;
     },
   ) {
     setBusy(kind);
@@ -145,7 +149,15 @@ export function SourceRunActions({
     try {
       const updated = await api.reviewRun(run.uuid, input);
       refreshReviewAttention();
-      if (kind === "cancel") {
+      if (kind === "retire") {
+        setRetireOpen(false);
+        toast.success(
+          msg(
+            "archive_activity.source_retired",
+            "Source retired and pending runs cancelled",
+          ),
+        );
+      } else if (kind === "cancel") {
         setCancelOpen(false);
         toast.success(
           msg("archive_activity.run_cancelled", "Scrape run cancelled"),
@@ -208,52 +220,110 @@ export function SourceRunActions({
           </Button>
         )}
         {actions.cancel && (
-          <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
-            <AlertDialogTrigger
-              render={<Button variant="destructive" disabled={busy !== null} />}
-            >
-              {msg("archive_activity.cancel_run", "Cancel run")}
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {msg(
-                    "archive_activity.cancel_run_title",
-                    "Cancel this scrape run?",
-                  )}
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {intl.formatMessage(
-                    {
-                      id: "archive_activity.cancel_run_description",
-                      defaultMessage:
-                        "This permanently cancels the run for {label}. Already downloaded files stay in your library, but pending windows will not resume automatically.",
-                    },
-                    { label: run.collection_label },
-                  )}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogClose
-                  render={<Button variant="outline" disabled={busy !== null} />}
-                >
-                  {msg("archive_activity.keep_run", "Keep run")}
-                </AlertDialogClose>
-                <Button
-                  variant="destructive"
-                  disabled={busy !== null}
-                  onClick={() =>
-                    void submit("cancel", {
-                      expected_revision: run.revision,
-                      action: "cancel",
-                    })
-                  }
-                >
-                  {msg("archive_activity.confirm_cancel_run", "Cancel run")}
-                </Button>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          <>
+            <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
+              <AlertDialogTrigger
+                render={<Button variant="outline" disabled={busy !== null} />}
+              >
+                {msg("archive_activity.cancel_run", "Cancel run")}
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {msg(
+                      "archive_activity.cancel_run_title",
+                      "Cancel this scrape run?",
+                    )}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {intl.formatMessage(
+                      {
+                        id: "archive_activity.cancel_run_description",
+                        defaultMessage:
+                          "This permanently cancels the run for {label}. Already downloaded files stay in your library, but pending windows will not resume automatically.",
+                      },
+                      { label: run.collection_label },
+                    )}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogClose
+                    render={
+                      <Button variant="outline" disabled={busy !== null} />
+                    }
+                  >
+                    {msg("archive_activity.keep_run", "Keep run")}
+                  </AlertDialogClose>
+                  <Button
+                    variant="destructive"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void submit("cancel", {
+                        expected_revision: run.revision,
+                        action: "cancel",
+                      })
+                    }
+                  >
+                    {msg("archive_activity.confirm_cancel_run", "Cancel run")}
+                  </Button>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+            <AlertDialog open={retireOpen} onOpenChange={setRetireOpen}>
+              <AlertDialogTrigger
+                render={
+                  <Button variant="destructive" disabled={busy !== null} />
+                }
+              >
+                {msg("archive_activity.retire_source", "Retire source")}
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    {msg(
+                      "archive_activity.retire_source_title",
+                      "Retire this source and stop all retries?",
+                    )}
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {intl.formatMessage(
+                      {
+                        id: "archive_activity.retire_source_description",
+                        defaultMessage:
+                          "Turns off automatic monitoring, marks {label} as retired, and cancels this run along with any other queued, deferred, or running scrapes for it. Already downloaded media and history stay in your library.",
+                      },
+                      { label: run.collection_label },
+                    )}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogClose
+                    render={
+                      <Button variant="outline" disabled={busy !== null} />
+                    }
+                  >
+                    {msg("archive_activity.keep_source", "Keep source")}
+                  </AlertDialogClose>
+                  <Button
+                    variant="destructive"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void submit("retire", {
+                        expected_revision: run.revision,
+                        action: "cancel",
+                        retire_source: true,
+                      })
+                    }
+                  >
+                    {msg(
+                      "archive_activity.confirm_retire_source",
+                      "Retire source",
+                    )}
+                  </Button>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </>
         )}
         {busy !== null && (
           <Spinner

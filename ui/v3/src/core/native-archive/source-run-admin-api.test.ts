@@ -83,6 +83,47 @@ it("forwards credentials_repaired only on retry and rejects invalid inputs befor
   expect(transport).toHaveBeenCalledTimes(1);
 });
 
+it("forwards retire_source only on cancel and validates optional reason", async () => {
+  const updated = {
+    uuid: activityIds.run,
+    state: "cancelled",
+    revision: 7,
+    error_code: "",
+    available_at: clock,
+    updated_at: clock,
+  };
+  const { api, transport } = client(updated);
+  await api.reviewRun(activityIds.run, {
+    expected_revision: 6,
+    action: "cancel",
+    retire_source: true,
+    reason: "Account suspended (404)",
+  });
+  expect(transport.mock.calls[0]?.[1]?.body).toBe(
+    JSON.stringify({
+      expected_revision: 6,
+      action: "cancel",
+      retire_source: true,
+      reason: "Account suspended (404)",
+    }),
+  );
+  expect(
+    sourceRunReviewInputSchema.safeParse({
+      expected_revision: 6,
+      action: "retry",
+      retire_source: true,
+    }).success,
+  ).toBe(false);
+  expect(
+    sourceRunReviewInputSchema.safeParse({
+      expected_revision: 6,
+      action: "cancel",
+      reason: "Missing retire_source",
+    }).success,
+  ).toBe(false);
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
 it("reads and resumes paused source pacing scopes", async () => {
   const pacing = [
     {

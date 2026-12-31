@@ -204,12 +204,16 @@ func (rs *ingestRoutes) reviewRun(w http.ResponseWriter, r *http.Request) {
 		ExpectedRevision    int64  `json:"expected_revision"`
 		Action              string `json:"action"`
 		CredentialsRepaired bool   `json:"credentials_repaired"`
+		RetireSource        bool   `json:"retire_source"`
+		Reason              string `json:"reason"`
 	}
-	if err := readIngestJSON(w, r, 1024, &input); err != nil {
+	if err := readIngestJSON(w, r, 8192, &input); err != nil {
 		ingestError(w, err)
 		return
 	}
-	if input.CredentialsRepaired && input.Action != "retry" {
+	if (input.CredentialsRepaired && input.Action != "retry") ||
+		(input.RetireSource && input.Action != "cancel") ||
+		(input.Reason != "" && !input.RetireSource) {
 		ingestError(w, models.ErrSourceRunInvalid)
 		return
 	}
@@ -217,9 +221,12 @@ func (rs *ingestRoutes) reviewRun(w http.ResponseWriter, r *http.Request) {
 	err := rs.service.Repo.WithTxn(r.Context(), func(ctx context.Context) error {
 		var err error
 		run := chi.URLParam(r, "run")
-		if input.CredentialsRepaired {
+		switch {
+		case input.CredentialsRepaired:
 			result, err = rs.service.Repo.SourceRun.RecheckAccount(ctx, run, input.ExpectedRevision, time.Now())
-		} else {
+		case input.RetireSource:
+			result, err = rs.service.Repo.SourceRun.RetireSource(ctx, run, input.ExpectedRevision, input.Reason, time.Now())
+		default:
 			result, err = rs.service.Repo.SourceRun.Review(ctx, run, input.ExpectedRevision, input.Action, time.Now())
 		}
 		return err

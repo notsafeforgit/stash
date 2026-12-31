@@ -440,6 +440,17 @@ test("reviews deferred runs and resumes paused sites from the review queue", asy
     .getByRole("button", { name: "Cancel run" })
     .click();
 
+  await page.getByRole("button", { name: "Retire source" }).click();
+  await expect(
+    page.getByRole("heading", {
+      name: "Retire this source and stop all retries?",
+    }),
+  ).toBeVisible();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Retire source" })
+    .click();
+
   expect(adminWrites).toEqual([
     {
       path: "/api/v3/ingest-admin/source-pacing/service%3Atwitter/resume",
@@ -452,6 +463,14 @@ test("reviews deferred runs and resumes paused sites from the review queue", asy
     {
       path: `/api/v3/ingest-admin/runs/${run.uuid}/review`,
       body: { expected_revision: run.revision, action: "cancel" },
+    },
+    {
+      path: `/api/v3/ingest-admin/runs/${run.uuid}/review`,
+      body: {
+        expected_revision: run.revision,
+        action: "cancel",
+        retire_source: true,
+      },
     },
   ]);
 });

@@ -103,6 +103,11 @@ func (db *Database) pruneAttachmentDownloads(ctx context.Context, cutoffMs int64
 				  AND NOT EXISTS (
 				    SELECT 1 FROM source_run_attachment_retries rt
 				    WHERE rt.run_uuid = d.run_uuid
+				  )
+				  AND NOT EXISTS (
+				    SELECT 1 FROM source_run_attachment_retries rt
+				    WHERE rt.producer_uuid = d.producer_uuid
+				      AND rt.event_uuid = d.event_uuid
 				  )`, lastID, windowEnd, cutoffMs); err != nil {
 				return err
 			}

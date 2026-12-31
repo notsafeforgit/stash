@@ -7,8 +7,12 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-func validateAttachmentDownloadSchema(conn *sqlx.DB, auditData bool) error {
-	for _, name := range []string{"source_attachment_downloads", "attachment_download_transfer_phase", "attachment_download_sequence_phase", "attachment_download_history", "attachment_download_immutable", "attachment_download_scope", "attachment_download_receipt"} {
+func validateAttachmentDownloadSchema(conn *sqlx.DB, version uint, auditData bool) error {
+	names := []string{"source_attachment_downloads", "attachment_download_transfer_phase", "attachment_download_sequence_phase", "attachment_download_history", "attachment_download_immutable", "attachment_download_scope", "attachment_download_receipt"}
+	if version >= NativeSchemaBaseline+149 {
+		names = append(names, "attachment_download_file_event")
+	}
+	for _, name := range names {
 		var exists bool
 		if err := conn.Get(&exists, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name=?)", name); err != nil {
 			return err

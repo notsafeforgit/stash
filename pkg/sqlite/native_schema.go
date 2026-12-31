@@ -821,7 +821,7 @@ AND EXISTS(SELECT 1 FROM pragma_index_info('shares_token_hash') WHERE name='toke
 			}
 		}
 		if version >= NativeSchemaBaseline+87 {
-			if err := validateAttachmentDownloadSchema(conn, auditData); err != nil {
+			if err := validateAttachmentDownloadSchema(conn, version, auditData); err != nil {
 				return err
 			}
 		}

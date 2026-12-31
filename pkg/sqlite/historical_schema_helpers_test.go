@@ -597,6 +597,7 @@ func removeIdentityLookupRetirementSchema(t *testing.T, raw *sql.DB) {
 // Schema 1000148 adds scene_stash_ids.fingerprints_pending and its partial index.
 func removeSceneStashIDFingerprintsPendingSchema(t *testing.T, raw *sql.DB) {
 	t.Helper()
+	removeAttachmentDownloadFileEventIndexSchema(t, raw)
 	var present bool
 	require.NoError(t, raw.QueryRow("SELECT EXISTS(SELECT 1 FROM native_migration_history WHERE version=1000148)").Scan(&present))
 	if !present {
@@ -605,5 +606,20 @@ func removeSceneStashIDFingerprintsPendingSchema(t *testing.T, raw *sql.DB) {
 	_, err := raw.Exec(`DROP INDEX IF EXISTS scene_stash_ids_fingerprints_pending_index;
 ALTER TABLE scene_stash_ids DROP COLUMN fingerprints_pending;
 DELETE FROM native_migration_history WHERE version=1000148`)
+	require.NoError(t, err)
+}
+
+// Schema 1000149 adds FK indexes on source_attachment_downloads(producer_uuid, file_event_uuid)
+// and source_run_attachment_retries(producer_uuid, event_uuid).
+func removeAttachmentDownloadFileEventIndexSchema(t *testing.T, raw *sql.DB) {
+	t.Helper()
+	var present bool
+	require.NoError(t, raw.QueryRow("SELECT EXISTS(SELECT 1 FROM native_migration_history WHERE version=1000149)").Scan(&present))
+	if !present {
+		return
+	}
+	_, err := raw.Exec(`DROP INDEX IF EXISTS attachment_download_file_event;
+DROP INDEX IF EXISTS source_run_attachment_retries_source;
+DELETE FROM native_migration_history WHERE version=1000149`)
 	require.NoError(t, err)
 }

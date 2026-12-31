@@ -31,7 +31,15 @@ func (j *OptimiseDatabaseJob) Execute(ctx context.Context, progress *job.Progres
 
 	progress.ExecuteTask("Pruning operational history", func() {
 		cutoff := time.Now().Add(-sqlite.DefaultOperationalHistoryRetention)
-		pruneResult, err = j.Optimiser.PruneOperationalHistory(ctx, cutoff, nil)
+		lastLoggedPhase := ""
+		var lastLoggedCount int64
+		pruneResult, err = j.Optimiser.PruneOperationalHistory(ctx, cutoff, func(phase string, count int64) {
+			if phase != lastLoggedPhase || count-lastLoggedCount >= 50000 {
+				logger.Infof("Pruning operational history (%s): %d deleted", phase, count)
+				lastLoggedPhase = phase
+				lastLoggedCount = count
+			}
+		})
 		progress.Increment()
 	})
 	if job.IsCancelled(ctx) {

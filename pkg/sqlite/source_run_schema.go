@@ -9,6 +9,15 @@ import (
 )
 
 func validateSourceRunSchema(conn *sqlx.DB, version uint, auditData bool) error {
+	if version >= NativeSchemaBaseline+149 {
+		var found bool
+		if err := conn.Get(&found, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='source_run_attachment_retries_source')"); err != nil {
+			return err
+		}
+		if !found {
+			return errors.New("native database schema is incomplete: missing source_run_attachment_retries_source")
+		}
+	}
 	if version >= NativeSchemaBaseline+138 {
 		var found bool
 		if err := conn.Get(&found, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='source_run_attempt_account_failure')"); err != nil {

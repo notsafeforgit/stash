@@ -2,7 +2,9 @@ package sqlite_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/stashapp/stash/internal/ingest"
 	"github.com/stashapp/stash/pkg/archive"
 	"github.com/stashapp/stash/pkg/models"
+	"github.com/stashapp/stash/pkg/sqlite"
 	"github.com/stretchr/testify/require"
 )
 
@@ -172,4 +175,90 @@ func TestPruneOperationalHistoryPreservesRecentActiveAndAuditInvariants(t *testi
 	res2, err := f.db.PruneOperationalHistory(t.Context(), cutoff, nil)
 	require.NoError(t, err)
 	require.Zero(t, res2.TotalDeleted())
+}
+
+func explainOpenReadTargets(t *testing.T, raw *sql.DB, query string, args ...any) (opened, opcodes []string) {
+	t.Helper()
+	rootNames := map[int]string{}
+	schemaRows, err := raw.Query("SELECT rootpage, name FROM sqlite_schema WHERE rootpage IS NOT NULL")
+	require.NoError(t, err)
+	defer schemaRows.Close()
+	for schemaRows.Next() {
+		var root int
+		var name string
+		require.NoError(t, schemaRows.Scan(&root, &name))
+		rootNames[root] = name
+	}
+	require.NoError(t, schemaRows.Err())
+
+	rows, err := raw.Query("EXPLAIN "+query, args...)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	for rows.Next() {
+		var addr, p1, p2, p3 int
+		var opcode string
+		var p4, p5, comment sql.NullString
+		require.NoError(t, rows.Scan(&addr, &opcode, &p1, &p2, &p3, &p4, &p5, &comment))
+		opcodes = append(opcodes, opcode)
+		if opcode == "OpenRead" {
+			if name, ok := rootNames[p2]; ok {
+				opened = append(opened, name)
+			}
+		}
+	}
+	require.NoError(t, rows.Err())
+	return opened, opcodes
+}
+
+func TestPruneOperationalHistoryForeignKeyDeletesUseIndexes(t *testing.T) {
+	db, _ := archiveTestDatabase(t)
+	path := db.DatabasePath()
+	require.NoError(t, db.Close())
+
+	raw := openRawDB(t, path)
+	defer raw.Close()
+	_, err := raw.Exec("PRAGMA foreign_keys = ON")
+	require.NoError(t, err)
+
+	// Deleting from ingest_receipts must check source_attachment_downloads(producer_uuid, file_event_uuid)
+	// using the dedicated partial index instead of scanning attachment_download_sequence_phase by producer_uuid
+	// or DeferredSeek-ing into source_attachment_downloads.
+	receiptOpened, receiptOpcodes := explainOpenReadTargets(t, raw, "DELETE FROM ingest_receipts WHERE producer_uuid = ? AND event_uuid = ?", "p", "e")
+	require.Contains(t, receiptOpened, "attachment_download_file_event")
+	require.NotContains(t, receiptOpened, "attachment_download_sequence_phase")
+	require.NotContains(t, receiptOpened, "source_attachment_downloads")
+	require.NotContains(t, receiptOpcodes, "Rewind")
+
+	// Deleting from source_attachment_downloads must check source_run_attachment_retries(producer_uuid, event_uuid)
+	// using its index instead of rewinding the retries table.
+	downloadOpened, downloadOpcodes := explainOpenReadTargets(t, raw, "DELETE FROM source_attachment_downloads WHERE id = ?", 1)
+	require.Contains(t, downloadOpened, "source_run_attachment_retries_source")
+	require.NotContains(t, downloadOpened, "source_run_attachment_retries")
+	require.NotContains(t, downloadOpcodes, "Rewind")
+}
+
+func TestAttachmentDownloadFileEventIndexMigration(t *testing.T) {
+	db, _ := archiveTestDatabase(t)
+	path := db.DatabasePath()
+	require.NoError(t, db.Close())
+
+	raw := openRawDB(t, path)
+	defer raw.Close()
+
+	removeAttachmentDownloadFileEventIndexSchema(t, raw)
+	_, err := raw.Exec("UPDATE schema_migrations SET version=1000148,dirty=0")
+	require.NoError(t, err)
+
+	var needed *sqlite.MigrationNeededError
+	require.True(t, errors.As(db.Open(path), &needed))
+	require.NoError(t, db.RunAllMigrations())
+	require.NoError(t, db.ReInitialise())
+	require.Equal(t, sqlite.GetRequiredSchemaVersion(), db.Version())
+	require.NoError(t, db.AuditForTesting(path))
+	require.NoError(t, db.Close())
+
+	_, err = raw.Exec("DROP INDEX attachment_download_file_event")
+	require.NoError(t, err)
+	require.ErrorContains(t, db.Open(path), "missing attachment_download_file_event")
 }

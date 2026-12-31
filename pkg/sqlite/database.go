@@ -35,7 +35,7 @@ const (
 	cacheSizeEnv = "STASH_SQLITE_CACHE_SIZE"
 )
 
-var appSchemaVersion = NativeSchemaBaseline + 148
+var appSchemaVersion = NativeSchemaBaseline + 149
 
 //go:embed migrations/*.sql
 var migrationsBox embed.FS

@@ -254,6 +254,7 @@ func TestCancelAll(t *testing.T) {
 
 func TestSubscribe(t *testing.T) {
 	m := NewManager()
+	defer m.Stop()
 
 	m.updateThrottleLimit = time.Millisecond * 100
 
@@ -345,7 +346,20 @@ func TestSubscribe(t *testing.T) {
 	case <-time.After(m.updateThrottleLimit):
 	}
 
-	// add another job and cancel it
+	// Hold the dispatcher with a running job so the queued job below cannot
+	// start before CancelJob cancels it.
+	blocker := newTestExec(make(chan struct{}))
+	blockerID, admissionErr := m.Add(context.Background(), jobName, blocker)
+	if admissionErr != nil {
+		t.Fatal(admissionErr)
+	}
+	select {
+	case <-blocker.started:
+	case <-time.After(time.Second):
+		t.Fatal("blocker exec was not started")
+	}
+
+	// add another job while the dispatcher is busy and cancel it
 	exec2 := newTestExec(make(chan struct{}))
 	jobID, admissionErr = m.Add(context.Background(), jobName, exec2)
 	if admissionErr != nil {
@@ -361,6 +375,19 @@ func TestSubscribe(t *testing.T) {
 		assert.Equal(StatusCancelled, removedJob.Status)
 	case <-time.After(time.Second):
 		t.Error("cancelled job was not received")
+	}
+
+	// cancel the running blocker and verify its cancelled removal is received
+	require.NoError(t, m.CancelJob(blockerID))
+	close(blocker.finish)
+
+	select {
+	case removedJob := <-s.RemovedJob:
+		assert.Equal(blockerID, removedJob.ID)
+		assert.Equal(jobName, removedJob.Description)
+		assert.Equal(StatusCancelled, removedJob.Status)
+	case <-time.After(time.Second):
+		t.Error("cancelled running job was not received")
 	}
 
 	cancel()

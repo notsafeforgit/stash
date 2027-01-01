@@ -41,10 +41,14 @@ func redditMediaReference(value interface{}) (*models.SourcePostIdentifier, stri
 			return nil, ""
 		}
 	case "v.redd.it":
-		if len(parts) < 1 || len(parts) > 2 {
+		switch {
+		case len(parts) >= 4 && len(parts) <= 5 && parts[0] == "link" && parts[2] == "asset" && redditMediaID.MatchString(parts[1]):
+			id, kind = parts[3], "video"
+		case len(parts) >= 1 && len(parts) <= 2 && parts[0] != "link":
+			id, kind = parts[0], "video"
+		default:
 			return nil, ""
 		}
-		id, kind = parts[0], "video"
 	default:
 		return nil, ""
 	}

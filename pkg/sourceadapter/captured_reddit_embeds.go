@@ -7,7 +7,7 @@ import (
 	"github.com/stashapp/stash/pkg/models"
 )
 
-var redditEmbeddedReferences = regexp.MustCompile(`!\[(?:img|video)\]\(([A-Za-z0-9]+)\)|https?://(?:i|preview|v)\.redd\.it/[^\s<>()[\]\\]+`)
+var redditEmbeddedReferences = regexp.MustCompile(`!\[(?:img|video)\]\(([A-Za-z0-9]+)\)|https?://(?:www\.)?reddit\.com/link/[A-Za-z0-9]+/video/([A-Za-z0-9]+)(?:/player)?(?:\?[^\s<>()[\]\\]*)?|https?://(?:i|preview|v)\.redd\.it/[^\s<>()[\]\\]+`)
 
 // Inline media has a metadata map rather than gallery_data. Only references in
 // the post body establish the order of multiple items; map order is not evidence.
@@ -42,6 +42,9 @@ func capturedRedditEmbeds(result *CapturedAlbum, data sourceObject, evidencePath
 	body, _ := data["selftext"].(string)
 	for _, match := range redditEmbeddedReferences.FindAllStringSubmatch(body, -1) {
 		key := match[1]
+		if key == "" {
+			key = match[2]
+		}
 		if key == "" {
 			if ref, _ := redditMediaReference(match[0]); ref != nil {
 				key = ref.Value

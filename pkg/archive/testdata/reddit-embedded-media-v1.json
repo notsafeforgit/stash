@@ -394,6 +394,108 @@
         "value": "aaaaa"
       },
       "manifest_error": false
+    },
+    {
+      "name": "inline self-post video uses v.redd.it link asset path",
+      "source": {
+        "category": "reddit",
+        "id": "post",
+        "url": "https://www.reddit.com/r/example/comments/post/title/",
+        "selftext": "[caption](https://reddit.com/link/post/video/qelc664j3cdb1/player)",
+        "media_metadata": {
+          "qelc664j3cdb1": {
+            "id": "qelc664j3cdb1",
+            "status": "valid",
+            "e": "RedditVideo",
+            "dashUrl": "https://v.redd.it/link/post/asset/qelc664j3cdb1/DASHPlaylist.mpd?a=1&v=1&f=sd",
+            "hlsUrl": "https://v.redd.it/link/post/asset/qelc664j3cdb1/HLSPlaylist.m3u8?a=1&v=1&f=sd"
+          }
+        },
+        "_url": "ytdl:https://v.redd.it/link/post/asset/qelc664j3cdb1/DASHPlaylist.mpd?a=1&v=1&f=sd"
+      },
+      "entries": [
+        {
+          "position": 0,
+          "reference": {
+            "namespace": "native:reddit",
+            "value": "qelc664j3cdb1"
+          },
+          "mediaKind": "video"
+        }
+      ],
+      "attachment": {
+        "namespace": "native:reddit",
+        "value": "qelc664j3cdb1"
+      },
+      "manifest_error": false
+    },
+    {
+      "name": "multiple inline videos follow reddit link player body order",
+      "source": {
+        "category": "reddit",
+        "id": "post",
+        "url": "https://www.reddit.com/r/example/comments/post/title/",
+        "selftext": "[first](https://reddit.com/link/post/video/zzzzz/player)\n[second](https://www.reddit.com/link/post/video/aaaaa/player)",
+        "media_metadata": {
+          "aaaaa": {
+            "id": "aaaaa",
+            "status": "valid",
+            "e": "RedditVideo",
+            "hlsUrl": "https://v.redd.it/link/post/asset/aaaaa/HLSPlaylist.m3u8"
+          },
+          "zzzzz": {
+            "id": "zzzzz",
+            "status": "valid",
+            "e": "RedditVideo",
+            "dashUrl": "https://v.redd.it/link/post/asset/zzzzz/DASHPlaylist.mpd"
+          }
+        },
+        "_url": "ytdl:https://v.redd.it/link/post/asset/aaaaa/HLSPlaylist.m3u8"
+      },
+      "entries": [
+        {
+          "position": 0,
+          "reference": {
+            "namespace": "native:reddit",
+            "value": "zzzzz"
+          },
+          "mediaKind": "video"
+        },
+        {
+          "position": 1,
+          "reference": {
+            "namespace": "native:reddit",
+            "value": "aaaaa"
+          },
+          "mediaKind": "video"
+        }
+      ],
+      "attachment": {
+        "namespace": "native:reddit",
+        "value": "aaaaa"
+      },
+      "manifest_error": false
+    },
+    {
+      "name": "inline video with mismatched v.redd.it link asset id is rejected",
+      "source": {
+        "category": "reddit",
+        "id": "post",
+        "url": "https://www.reddit.com/r/example/comments/post/title/",
+        "selftext": "",
+        "media_metadata": {
+          "aaaaa": {
+            "id": "aaaaa",
+            "status": "valid",
+            "e": "RedditVideo",
+            "dashUrl": "https://v.redd.it/link/post/asset/other/DASHPlaylist.mpd"
+          }
+        },
+        "_url": "ytdl:https://v.redd.it/link/post/asset/other/DASHPlaylist.mpd"
+      },
+      "entries": null,
+      "attachment": null,
+      "manifest_error": true
     }
   ]
 }

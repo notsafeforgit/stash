@@ -35,7 +35,7 @@ func PerformerProfileURL(value string) string {
 	if m == nil || onlyFansNumericPath.MatchString(m[1]) || m[1] == "." || m[1] == ".." {
 		return value
 	}
-	ref := nativeProfileHandle("onlyfans", m[1], "home explore search my login logout signup register terms privacy about help support contact api oauth redirect payments settings notifications messages forgot-password reset-password")
+	ref := nativeProfileHandle("onlyfans", m[1], "action home explore search my login logout signup register terms privacy about help support contact api oauth redirect payments settings notifications messages forgot-password reset-password")
 	if ref == nil {
 		return value
 	}

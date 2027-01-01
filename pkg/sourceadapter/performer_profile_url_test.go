@@ -17,6 +17,7 @@ func TestOnlyFansPerformerProfileURL(t *testing.T) {
 		require.Equal(t, "https://onlyfans.com/lucymochi", sourceadapter.PerformerProfileURL(value), value)
 	}
 	for _, value := range []string{
+		"https://onlyfans.com/action/trial/pgmilewc6pmgmql5bevarxdzxy9nwaqj", "https://onlyfans.com/action",
 		"https://onlyfans.com/my/subscriptions", "https://onlyfans.com/12345/username",
 		"https://onlyfans.com/", "https://onlyfans.com/login?next=/lucymochi", "https://onlyfans.com/../lucymochi",
 		"https://onlyfans.com/lucy%2Fmochi/c76", "https://onlyfans.com/lucy%20mochi/c76",
